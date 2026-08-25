@@ -1,0 +1,48 @@
+{
+  "name": "speechrelay-control",
+  "private": true,
+  "version": "0.0.0",
+  "packageManager": "pnpm@10.15.0",
+  "pnpm": {
+    "overrides": {
+      "@esbuild-kit/core-utils>esbuild": "0.25.12"
+    }
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build --webpack",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint src tests eslint.config.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@auth/drizzle-adapter": "1.11.3",
+    "@azure/data-tables": "13.3.2",
+    "@electric-sql/pglite": "0.3.3",
+    "drizzle-orm": "0.45.2",
+    "next": "16.3.2",
+    "next-auth": "5.0.0-beta.32",
+    "pg": "8.16.3",
+    "react": "19.1.1",
+    "react-dom": "19.1.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.35.0",
+    "@eslint/eslintrc": "3.3.6",
+    "@types/node": "24.3.0",
+    "@types/pg": "8.15.5",
+    "@types/react": "19.1.12",
+    "@types/react-dom": "19.1.9",
+    "drizzle-kit": "0.31.10",
+    "eslint": "9.35.0",
+    "eslint-config-next": "16.3.2",
+    "prettier": "3.6.2",
+    "typescript": "5.9.2",
+    "typescript-eslint": "8.42.0",
+    "vitest": "3.2.6"
+  }
+}

@@ -1,0 +1,96 @@
+import { randomBytes } from "node:crypto";
+import { desc, eq } from "drizzle-orm";
+import { getDb } from "@/db/client";
+import { apiKeys } from "@/db/schema";
+import { memberProject } from "@/lib/routes";
+import { error } from "@/lib/http";
+import {
+  digest,
+  formatTimestamp,
+  generateToken,
+  getKeyStore,
+} from "@/lib/keystore";
+export const runtime = "nodejs";
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ projectId: string }> },
+) {
+  const { projectId } = await context.params;
+  const access = await memberProject(request, projectId);
+  if ("failure" in access) return access.failure;
+  const rows = await getDb()
+    .select({
+      key_id: apiKeys.keyId,
+      project_id: apiKeys.projectId,
+      label: apiKeys.label,
+      created_at: apiKeys.createdAt,
+      revoked_at: apiKeys.revokedAt,
+      last_used_at: apiKeys.lastUsedAt,
+    })
+    .from(apiKeys)
+    .where(eq(apiKeys.projectId, projectId))
+    .orderBy(desc(apiKeys.createdAt));
+  return Response.json(rows);
+}
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ projectId: string }> },
+) {
+  const { projectId } = await context.params;
+  const access = await memberProject(request, projectId);
+  if ("failure" in access) return access.failure;
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return error("bad_request", "Invalid JSON", 400);
+  }
+  const label =
+    typeof (body as { label?: unknown }).label === "string"
+      ? (body as { label: string }).label
+      : "";
+  if (label.length < 1 || label.length > 64)
+    return error("bad_request", "label must be 1..64 characters", 400);
+  const issued = generateToken();
+  const salt = randomBytes(16).toString("hex");
+  const createdAt = new Date();
+  const stamp = formatTimestamp(createdAt);
+  const record = {
+    key_id: issued.keyId,
+    label,
+    created_at: stamp,
+    revoked_at: null,
+    last_used_at: null,
+    salt,
+    digest: digest(salt, issued.secret),
+  };
+  try {
+    await getDb().transaction(async (tx) => {
+      await tx.insert(apiKeys).values({
+        keyId: issued.keyId,
+        projectId,
+        label,
+        salt,
+        digest: record.digest,
+        createdAt,
+        createdByUserId: access.user.id,
+      });
+      // This callback cannot protect against a PostgreSQL COMMIT failure after
+      // put() succeeds. That rare failure can leave an authenticating store
+      // record without an api_keys row; reconciliation remains manual.
+      await (await getKeyStore()).put(record);
+    });
+  } catch {
+    return error("projection_failed", "Unable to issue key", 500);
+  }
+  return Response.json(
+    {
+      key_id: issued.keyId,
+      label,
+      created_at: stamp,
+      project_id: projectId,
+      token: issued.token,
+    },
+    { status: 201 },
+  );
+}

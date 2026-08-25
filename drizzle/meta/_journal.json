@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1787644629703,
+      "tag": "0000_white_lord_hawal",
+      "breakpoints": true
+    }
+  ]
+}

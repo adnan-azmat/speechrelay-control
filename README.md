@@ -1,0 +1,110 @@
+# speechrelay-control
+
+**Pre-release.** Nothing described here is deployed. No dollar figure in this
+repo (or in `CLAUDE.md`) is a quote — it's an estimate pending the owner's
+approval to provision anything.
+
+## What this is
+
+The control plane for SpeechRelay: organisations, projects, users, plans, and
+API-key issuance for the CPU-only streaming speech-AI API at
+`speechrelay.online`. It later grows into the customer dashboard (issue #34).
+
+## What this is not
+
+- Not the inference worker. Diarization, transcription, and the WebSocket
+  streaming protocol live in the separate `dicon_serve` repo; its wire
+  protocol is authoritative in `dicon_serve/docs/API.md` and is not
+  duplicated here.
+- Not metered or billed yet. Lago (self-hosted) and Stripe are decided but not
+  built (issues #27/#28).
+- Not quota-enforcing yet.
+- Not a dashboard yet — no UI, no Playwright. This first commit is API and
+  schema only ("sub-project 0" of issue #68 / SR-100).
+
+## Prerequisites
+
+- Node, pinned by `.nvmrc` (`24.3.0`) — `nvm use`, or any Node version manager
+  that reads `.nvmrc`.
+- `corepack enable`, then `corepack prepare pnpm@10.15.0 --activate` — pnpm
+  itself is not installed separately; corepack pins the exact version.
+- A local Postgres for running the app itself (tests do **not** need one —
+  they run against `@electric-sql/pglite`, an in-process Postgres).
+- `python3` on `PATH`. The interop test shells out to it to run the vendored
+  worker verifier (`interop/dicon_serve_keystore.py`) against records this app
+  writes, so the two sides of the key-record contract are checked against the
+  same code the worker actually runs.
+
+## Install
+
+```bash
+corepack enable
+pnpm install --frozen-lockfile
+```
+
+## Environment variables
+
+Copy `.env.example` to `.env` and fill in real values locally — never commit
+`.env`. Placeholders below; do not put a real secret in this table or in any
+commit.
+
+| variable                  | example / placeholder                                         | notes                                                                                  |
+| ------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `NODE_ENV`                | `development`                                                 |                                                                                        |
+| `DATABASE_URL`            | `postgres://user:password@localhost:5432/speechrelay_control` | production Postgres connection string; unused by the test tier                         |
+| `AUTH_SECRET`             | `replace-with-a-generated-secret`                             | Auth.js v5 signing secret; generate one, don't reuse this placeholder                  |
+| `AUTH_URL`                | `http://localhost:3000`                                       | Auth.js base URL; required once OAuth callbacks leave the default port/host            |
+| `AUTH_GITHUB_ID`          | `github-oauth-client-id`                                      | GitHub OAuth app client id                                                             |
+| `AUTH_GITHUB_SECRET`      | `github-oauth-client-secret`                                  | GitHub OAuth app client secret                                                         |
+| `AUTH_GOOGLE_ID`          | `google-oauth-client-id`                                      | Google OAuth client id                                                                 |
+| `AUTH_GOOGLE_SECRET`      | `google-oauth-client-secret`                                  | Google OAuth client secret                                                             |
+| `KEYSTORE_BACKEND`        | `file`                                                        | `file` for dev/tests, `table` in production                                            |
+| `KEYSTORE_FILE_PATH`      | `./.data/apikeys.json`                                        | dev/test only; mirrors the worker's `FileKeyStore` format                              |
+| `KEYSTORE_TABLE_ENDPOINT` | `https://REPLACE.table.core.windows.net`                      | production only; the same Azure Table endpoint the worker's `TableKeyStore` reads from |
+
+None of these are provisioned yet. Creating the Azure resources behind
+`DATABASE_URL` or `KEYSTORE_TABLE_ENDPOINT` needs the owner's approval first.
+
+## Migrations
+
+```bash
+pnpm db:generate   # drizzle-kit: write a new SQL migration into drizzle/ from schema changes
+pnpm db:migrate    # apply pending migrations in drizzle/ to DATABASE_URL
+```
+
+Migrations are checked-in SQL, not applied ad hoc — review the generated file
+before running `db:migrate` against anything but a local database.
+
+## Dev server
+
+```bash
+pnpm dev
+```
+
+## Tests
+
+```bash
+pnpm test
+```
+
+No network, no real server, no real OAuth provider, no real Azure, no skipped
+tests — a missing prerequisite (`python3` absent, etc.) must fail the run, not
+skip it.
+
+## Lint, typecheck, build
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm build
+```
+
+CI runs install (frozen lockfile), lint, typecheck, test, and build on every
+push.
+
+---
+
+None of the commands on this page have been run by the agent that wrote this
+file — it did not install dependencies, run migrations, start the dev server,
+lint, typecheck, test, or build. Treat this as the intended developer
+workflow, not a verified one, until someone runs it.

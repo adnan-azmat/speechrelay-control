@@ -1,0 +1,29 @@
+# Secrets first. Nothing in this file may ever be relaxed without a review.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+/interop/.tmp/
+
+# Node
+node_modules/
+.pnpm-store/
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+
+# Build / test output
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+__pycache__/
+*.pyc
