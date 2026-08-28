@@ -6,9 +6,9 @@ approval to provision anything.
 
 ## What this is
 
-The control plane for SpeechRelay: organisations, projects, users, plans, and
-API-key issuance for the CPU-only streaming speech-AI API at
-`speechrelay.online`. It later grows into the customer dashboard (issue #34).
+The control plane for SpeechRelay: organisations, projects, users, plans,
+API-key issuance, and the customer dashboard for the CPU-only streaming
+speech-AI API at `speechrelay.online`.
 
 ## What this is not
 
@@ -19,8 +19,7 @@ API-key issuance for the CPU-only streaming speech-AI API at
 - Not metered or billed yet. Lago (self-hosted) and Stripe are decided but not
   built (issues #27/#28).
 - Not quota-enforcing yet.
-- Not a dashboard yet — no UI, no Playwright. This first commit is API and
-  schema only ("sub-project 0" of issue #68 / SR-100).
+- Not metered or billed yet, and no Playwright suite is included.
 
 ## Prerequisites
 
@@ -80,6 +79,13 @@ before running `db:migrate` against anything but a local database.
 ```bash
 pnpm dev
 ```
+
+## Dashboard
+
+With the required environment variables configured and migrations applied, run
+`pnpm dev`, then open `/`. Sign in through Auth.js; signed-in users are sent to
+`/dashboard`, where they can switch organisations and projects and manage API
+keys. A newly issued plaintext token is shown once only, so copy it immediately.
 
 ## Tests
 
