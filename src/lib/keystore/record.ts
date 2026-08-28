@@ -4,6 +4,14 @@ export type KeyRecord = {
   created_at: string;
   revoked_at: string | null;
   last_used_at: string | null;
+  // The worker reads these for quota admission (speechrelay#27). They MUST be
+  // present on every record this repo writes: TableKeyStore.put uses "Replace"
+  // semantics, so omitting them from a put on an existing key would wipe a
+  // customer's accrued consumption and silently reset their billed usage.
+  // null quota means unlimited, which is what the worker assumes for a record
+  // written before these fields existed.
+  quota_audio_seconds: number | null;
+  consumed_audio_seconds: number;
   salt: string;
   digest: string;
 };

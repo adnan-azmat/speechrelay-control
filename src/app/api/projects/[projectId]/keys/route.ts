@@ -61,6 +61,11 @@ export async function POST(
     created_at: stamp,
     revoked_at: null,
     last_used_at: null,
+    // Unlimited by default. A trial credit is a product decision that has not
+    // been made; issuing keys with an invented limit would be worse than
+    // issuing none. Setting a real quota is a follow-up on speechrelay#33.
+    quota_audio_seconds: null,
+    consumed_audio_seconds: 0,
     salt,
     digest: digest(salt, issued.secret),
   };

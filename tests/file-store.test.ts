@@ -17,6 +17,8 @@ describe("FileKeyStore", () => {
       created_at: "2026-08-25T00:00:00.000000+00:00",
       revoked_at: null,
       last_used_at: null,
+      quota_audio_seconds: null,
+      consumed_audio_seconds: 0,
       salt: "00",
       digest: "11",
     }));

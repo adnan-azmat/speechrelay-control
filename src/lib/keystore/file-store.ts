@@ -53,6 +53,12 @@ export class FileKeyStore implements KeyStore {
         created_at: record.created_at,
         revoked_at: record.revoked_at,
         last_used_at: record.last_used_at,
+        // `??` rather than a plain copy: a record written before these fields
+        // existed has them undefined, and the worker's own decode defaults the
+        // same way (null quota = unlimited, zero consumed). Omitting them here
+        // would drop a customer's accrued consumption on every read-then-write.
+        quota_audio_seconds: record.quota_audio_seconds ?? null,
+        consumed_audio_seconds: record.consumed_audio_seconds ?? 0,
         salt: record.salt,
         digest: record.digest,
       }));
