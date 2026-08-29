@@ -54,6 +54,11 @@ export default async function DashboardPage({
         ))}
       </nav>
       <h2>{project.name} keys</h2>
+      <Link
+        href={`/dashboard/usage?org=${encodeURIComponent(organization.id)}`}
+      >
+        View usage and quota
+      </Link>
       <KeyTable keys={keys} />
       <KeysPanel projectId={project.id} keys={keys} />
     </main>

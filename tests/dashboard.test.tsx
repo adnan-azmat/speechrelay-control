@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { KeyTable, type DashboardKey } from "@/app/dashboard/key-table";
+import { UsageTable, summarizeQuota } from "@/app/dashboard/usage-table";
+import type { UsageKey } from "@/lib/dashboard/usage";
 
 describe("dashboard key table", () => {
   it("renders key metadata and never sensitive key material or external assets", () => {
@@ -37,5 +39,140 @@ describe("dashboard key table", () => {
     expect(markup).not.toContain("<script src=");
     expect(markup).not.toContain("<img");
     expect(markup).not.toMatch(/https?:\/\//);
+  });
+});
+
+describe("dashboard usage and quota", () => {
+  const now = new Date("2026-08-29T12:00:00.000Z");
+
+  it("renders unlimited quota without a percentage, and labels empty scopes unrestricted", () => {
+    const keys: UsageKey[] = [
+      {
+        key_id: "unlimited-key",
+        label: "Legacy unrestricted",
+        project_id: "project-id",
+        revoked_at: null,
+        quota_audio_seconds: null,
+        consumed_audio_seconds: 45,
+        expires_at: null,
+        scopes: "",
+      },
+    ];
+    const markup = renderToStaticMarkup(
+      <UsageTable
+        projects={[{ id: "project-id", name: "Project" }]}
+        keys={keys}
+        now={now}
+      />,
+    );
+
+    expect(markup).toContain("Unlimited — 45 seconds consumed");
+    expect(markup).toContain("Unrestricted");
+    expect(markup).not.toMatch(/% used/);
+  });
+
+  it("shows unattributed keys, remaining arithmetic, and expired versus revoked status", () => {
+    const keys: UsageKey[] = [
+      {
+        key_id: "limited-key",
+        label: "Limited",
+        project_id: "project-id",
+        revoked_at: null,
+        quota_audio_seconds: 100,
+        consumed_audio_seconds: 25,
+        expires_at: null,
+        scopes: "asr, tts",
+      },
+      {
+        key_id: "expired-key",
+        label: "Expired key",
+        project_id: "project-id",
+        revoked_at: null,
+        quota_audio_seconds: 10,
+        consumed_audio_seconds: 10,
+        expires_at: "2026-08-28T12:00:00.000Z",
+        scopes: "asr",
+      },
+      {
+        key_id: "revoked-key",
+        label: "Revoked key",
+        project_id: null,
+        revoked_at: "2026-08-28T13:00:00.000Z",
+        quota_audio_seconds: 20,
+        consumed_audio_seconds: 5,
+        expires_at: "2026-08-28T12:00:00.000Z",
+        scopes: "asr",
+      },
+    ];
+    const markup = renderToStaticMarkup(
+      <UsageTable
+        projects={[
+          { id: "project-id", name: "Project" },
+          { id: null, name: "Unattributed" },
+        ]}
+        keys={keys}
+        now={now}
+      />,
+    );
+
+    expect(markup).toContain("75 seconds remaining");
+    expect(markup).toContain("Unattributed");
+    expect(markup).toContain("Revoked key");
+    expect(markup).toContain("Expired key");
+    expect(markup).toContain(">Expired<");
+    expect(markup).toContain(">Revoked<");
+  });
+
+  it("does not render token or keystore authentication material", () => {
+    const keys: (UsageKey & {
+      token: string;
+      secret: string;
+      salt: string;
+      digest: string;
+    })[] = [
+      {
+        key_id: "safe-key-id",
+        label: "Safe key",
+        project_id: null,
+        revoked_at: null,
+        quota_audio_seconds: 60,
+        consumed_audio_seconds: 20,
+        expires_at: null,
+        scopes: "asr",
+        token: "srk_fixture-token-must-not-render",
+        secret: "fixture-secret-must-not-render",
+        salt: "fixture-salt-must-not-render",
+        digest: "fixture-digest-must-not-render",
+      },
+    ];
+    const markup = renderToStaticMarkup(
+      <UsageTable
+        projects={[{ id: null, name: "Unattributed" }]}
+        keys={keys}
+        now={now}
+      />,
+    );
+
+    expect(markup).not.toContain("srk_fixture-token-must-not-render");
+    expect(markup).not.toContain("fixture-secret-must-not-render");
+    expect(markup).not.toContain("fixture-salt-must-not-render");
+    expect(markup).not.toContain("fixture-digest-must-not-render");
+  });
+
+  it("calculates consumed, remaining, and soft-quota overage", () => {
+    expect(
+      summarizeQuota([
+        {
+          key_id: "over-key",
+          label: "Over",
+          project_id: "project-id",
+          revoked_at: null,
+          quota_audio_seconds: 30,
+          consumed_audio_seconds: 35,
+          expires_at: null,
+          scopes: "asr",
+        },
+      ]),
+    ).toEqual({ consumed: 35, quota: 30, remaining: 0, overage: 5 });
   });
 });

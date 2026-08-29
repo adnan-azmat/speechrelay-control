@@ -5,6 +5,9 @@ type TableClient = {
     entity: Record<string, unknown>,
     mode: "Merge" | "Replace",
   ): unknown;
+  listEntities?<T extends Record<string, unknown>>(options?: {
+    queryOptions?: { filter?: string };
+  }): AsyncIterable<T>;
 };
 
 /** UNVERIFIED against real Azure Table Storage, matching the worker's equivalent backend. */
@@ -23,5 +26,31 @@ export class TableKeyStore implements KeyStore {
       { PartitionKey: "apikey", RowKey: keyId, revoked_at: revokedAt },
       "Merge",
     );
+  }
+
+  async list(): Promise<KeyRecord[]> {
+    if (!this.client.listEntities) {
+      throw new Error("Table client does not support listing key records");
+    }
+    const records: KeyRecord[] = [];
+    for await (const entity of this.client.listEntities<KeyRecord>({
+      queryOptions: { filter: "PartitionKey eq 'apikey'" },
+    })) {
+      records.push({
+        key_id: entity.key_id,
+        label: entity.label,
+        created_at: entity.created_at,
+        revoked_at: entity.revoked_at,
+        last_used_at: entity.last_used_at,
+        quota_audio_seconds: entity.quota_audio_seconds ?? null,
+        consumed_audio_seconds: entity.consumed_audio_seconds ?? 0,
+        expires_at: entity.expires_at ?? null,
+        scopes: entity.scopes ?? "",
+        project_id: entity.project_id ?? null,
+        salt: entity.salt,
+        digest: entity.digest,
+      });
+    }
+    return records;
   }
 }

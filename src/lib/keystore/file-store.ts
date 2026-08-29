@@ -32,6 +32,10 @@ export class FileKeyStore implements KeyStore {
     });
   }
 
+  async list(): Promise<KeyRecord[]> {
+    return this.read();
+  }
+
   private async mutate(operation: () => Promise<void>): Promise<void> {
     const next = this.mutations.then(operation, operation);
     this.mutations = next.catch(() => undefined);
