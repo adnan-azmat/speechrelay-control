@@ -146,4 +146,13 @@ is the source of truth for tenancy; the key store the worker reads is a
   it was not measured.**
 - Smallest complete change that satisfies the stated acceptance criteria. No
   drive-by refactors.
-- Commit only when asked. The working tree is the deliverable.
+- **Commit at meaningful boundaries.** A finished ticket, a reviewed lane, a
+  defect fixed with its regression test — anything coherent enough to describe in
+  one line and worth finding again in the history. Run the verification first and
+  quote its real numbers in the message. Never commit broken or half-finished
+  work, and never batch unrelated changes into one commit.
+- **Delegated lanes never commit.** A lane hands back a working tree; the
+  orchestrator reviews it, re-runs the verification itself, and commits. Only one
+  agent commits at a time.
+- **Never `git add -A`** — a live Cloudflare token sits in an untracked `.env`.
+  Stage explicit paths, always.
