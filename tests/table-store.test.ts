@@ -17,6 +17,8 @@ describe("Azure Table encoding", () => {
       last_used_at: null,
       quota_audio_seconds: null,
       consumed_audio_seconds: 0,
+      expires_at: null,
+      scopes: "",
       salt: "00",
       digest: "11",
     });
@@ -33,6 +35,8 @@ describe("Azure Table encoding", () => {
           last_used_at: null,
           quota_audio_seconds: null,
           consumed_audio_seconds: 0,
+          expires_at: null,
+          scopes: "",
           salt: "00",
           digest: "11",
         },

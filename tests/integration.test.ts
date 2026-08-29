@@ -212,6 +212,24 @@ describe("migrations and routes", () => {
     expect(serialized).not.toContain("digest");
     expect(serialized).not.toContain("srk_");
   });
+  it("writes durable keys with unrestricted, non-expiring record fields", async () => {
+    const { project } = await seed();
+    const directory = await mkdtemp(join(tmpdir(), "srk-durable-"));
+    const path = join(directory, "keys.json");
+    process.env.KEYSTORE_FILE_PATH = path;
+    expect(
+      (await issue(
+        req("http://x", {
+          method: "POST",
+          body: JSON.stringify({ label: "durable" }),
+        }),
+        { params: Promise.resolve({ projectId: project.id }) },
+      ))!.status,
+    ).toBe(201);
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual([
+      expect.objectContaining({ expires_at: null, scopes: "" }),
+    ]);
+  });
   it("revocation is idempotent and organisation deletion cascades", async () => {
     const { db, org, project } = await seed();
     const directory = await mkdtemp(join(tmpdir(), "srk-revoke-"));

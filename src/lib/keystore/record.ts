@@ -12,6 +12,11 @@ export type KeyRecord = {
   // written before these fields existed.
   quota_audio_seconds: number | null;
   consumed_audio_seconds: number;
+  // A null expiry never expires. scopes is a comma-separated string because
+  // Azure Table Storage has no list type; an empty string is unrestricted for
+  // backward compatibility with every key issued before this field existed.
+  expires_at: string | null;
+  scopes: string;
   salt: string;
   digest: string;
 };

@@ -59,6 +59,8 @@ export class FileKeyStore implements KeyStore {
         // would drop a customer's accrued consumption on every read-then-write.
         quota_audio_seconds: record.quota_audio_seconds ?? null,
         consumed_audio_seconds: record.consumed_audio_seconds ?? 0,
+        expires_at: record.expires_at ?? null,
+        scopes: record.scopes ?? "",
         salt: record.salt,
         digest: record.digest,
       }));

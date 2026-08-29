@@ -66,6 +66,8 @@ export async function POST(
     // issuing none. Setting a real quota is a follow-up on speechrelay#33.
     quota_audio_seconds: null,
     consumed_audio_seconds: 0,
+    expires_at: null,
+    scopes: "",
     salt,
     digest: digest(salt, issued.secret),
   };

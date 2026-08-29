@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { getKeyStore } from "@/lib/keystore";
+import { FileKeyStore } from "@/lib/keystore/file-store";
 import type { KeyRecord } from "@/lib/keystore/record";
 
 describe("FileKeyStore", () => {
@@ -19,6 +20,8 @@ describe("FileKeyStore", () => {
       last_used_at: null,
       quota_audio_seconds: null,
       consumed_audio_seconds: 0,
+      expires_at: null,
+      scopes: "",
       salt: "00",
       digest: "11",
     }));
@@ -30,6 +33,37 @@ describe("FileKeyStore", () => {
     const written = JSON.parse(await readFile(path, "utf8")) as KeyRecord[];
     expect(written.map((record) => record.key_id).sort()).toEqual(
       records.map((record) => record.key_id).sort(),
+    );
+  });
+
+  it("preserves expiry and scopes through a read-then-write cycle", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "srk-file-store-"));
+    const path = join(directory, "keys.json");
+    const store = new FileKeyStore(path);
+    const record: KeyRecord = {
+      key_id: "expiring",
+      label: "playground",
+      created_at: "2026-08-25T00:00:00.000000+00:00",
+      revoked_at: null,
+      last_used_at: null,
+      quota_audio_seconds: 300,
+      consumed_audio_seconds: 0,
+      expires_at: "2026-08-25T00:10:00.000000+00:00",
+      scopes: "asr",
+      salt: "00",
+      digest: "11",
+    };
+    await store.put(record);
+    await store.put({
+      ...record,
+      key_id: "durable",
+      expires_at: null,
+      scopes: "",
+    });
+
+    const written = JSON.parse(await readFile(path, "utf8")) as KeyRecord[];
+    expect(written.find((item) => item.key_id === record.key_id)).toEqual(
+      record,
     );
   });
 });
