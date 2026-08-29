@@ -27,6 +27,7 @@ export type KeyRecord = {
 export interface KeyStore {
   put(record: KeyRecord): Promise<void>;
   revoke(keyId: string, revokedAt: string): Promise<void>;
+  list(): Promise<KeyRecord[]>;
 }
 export function formatTimestamp(date = new Date()): string {
   const micros = date.getUTCMilliseconds() * 1000;
