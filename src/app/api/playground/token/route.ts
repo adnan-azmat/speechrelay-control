@@ -104,6 +104,7 @@ export async function POST(request: Request) {
     consumed_audio_seconds: 0,
     expires_at: expiresStamp,
     scopes: "asr",
+    project_id: null as string | null,
     salt,
     digest: digest(salt, issued.secret),
   };
@@ -129,6 +130,7 @@ export async function POST(request: Request) {
           )
       )[0];
       if (!project) throw new Error("playground project was not created");
+      record.project_id = project.id;
       const since = new Date(createdAt.getTime() - 24 * 60 * 60 * 1000);
       const grants =
         (

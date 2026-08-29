@@ -227,7 +227,11 @@ describe("migrations and routes", () => {
       ))!.status,
     ).toBe(201);
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual([
-      expect.objectContaining({ expires_at: null, scopes: "" }),
+      expect.objectContaining({
+        expires_at: null,
+        scopes: "",
+        project_id: project.id,
+      }),
     ]);
   });
   it("revocation is idempotent and organisation deletion cascades", async () => {

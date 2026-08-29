@@ -68,6 +68,7 @@ export async function POST(
     consumed_audio_seconds: 0,
     expires_at: null,
     scopes: "",
+    project_id: projectId,
     salt,
     digest: digest(salt, issued.secret),
   };

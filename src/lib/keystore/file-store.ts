@@ -61,6 +61,7 @@ export class FileKeyStore implements KeyStore {
         consumed_audio_seconds: record.consumed_audio_seconds ?? 0,
         expires_at: record.expires_at ?? null,
         scopes: record.scopes ?? "",
+        project_id: record.project_id ?? null,
         salt: record.salt,
         digest: record.digest,
       }));

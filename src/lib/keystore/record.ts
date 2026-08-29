@@ -17,6 +17,9 @@ export type KeyRecord = {
   // backward compatibility with every key issued before this field existed.
   expires_at: string | null;
   scopes: string;
+  // null means unattributed, which is what the worker assumes for a record
+  // written before this field existed.
+  project_id: string | null;
   salt: string;
   digest: string;
 };

@@ -22,6 +22,7 @@ describe("FileKeyStore", () => {
       consumed_audio_seconds: 0,
       expires_at: null,
       scopes: "",
+      project_id: null,
       salt: "00",
       digest: "11",
     }));
@@ -36,7 +37,7 @@ describe("FileKeyStore", () => {
     );
   });
 
-  it("preserves expiry and scopes through a read-then-write cycle", async () => {
+  it("preserves expiry, scopes and project attribution through a read-then-write cycle", async () => {
     const directory = await mkdtemp(join(tmpdir(), "srk-file-store-"));
     const path = join(directory, "keys.json");
     const store = new FileKeyStore(path);
@@ -50,6 +51,7 @@ describe("FileKeyStore", () => {
       consumed_audio_seconds: 0,
       expires_at: "2026-08-25T00:10:00.000000+00:00",
       scopes: "asr",
+      project_id: "project-123",
       salt: "00",
       digest: "11",
     };

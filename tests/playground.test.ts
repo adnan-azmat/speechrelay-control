@@ -133,6 +133,7 @@ describe("playground token route", () => {
     expect(record?.salt).toBeDefined();
     expect(record?.digest).toBeDefined();
     const row = (await db.select().from(apiKeys))[0];
+    expect(record?.project_id).toBe(row?.projectId);
     expect(row?.salt).toBe(record?.salt);
     expect(row?.digest).toBe(record?.digest);
     expect((await db.select().from(projects))[0]).toEqual(
