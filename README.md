@@ -60,6 +60,11 @@ commit.
 | `KEYSTORE_BACKEND`        | `file`                                                        | `file` for dev/tests, `table` in production                                            |
 | `KEYSTORE_FILE_PATH`      | `./.data/apikeys.json`                                        | dev/test only; mirrors the worker's `FileKeyStore` format                              |
 | `KEYSTORE_TABLE_ENDPOINT` | `https://REPLACE.table.core.windows.net`                      | production only; the same Azure Table endpoint the worker's `TableKeyStore` reads from |
+| `STRIPE_SECRET_KEY`       | `replace-with-a-stripe-secret-key`                            | enables billing only when all Stripe variables below are set                           |
+| `STRIPE_WEBHOOK_SECRET`   | `replace-with-a-stripe-webhook-secret`                        | verifies incoming Stripe webhook signatures                                            |
+| `STRIPE_PRICE_ID`         | `price_replace_me`                                            | the Stripe price for USD $0.90 per processed audio-hour                                |
+| `STRIPE_SUCCESS_URL`      | `http://localhost:3000/billing/success`                       | Checkout redirect after successful payment                                             |
+| `STRIPE_CANCEL_URL`       | `http://localhost:3000/billing/cancel`                        | Checkout redirect after cancellation                                                   |
 
 None of these are provisioned yet. Creating the Azure resources behind
 `DATABASE_URL` or `KEYSTORE_TABLE_ENDPOINT` needs the owner's approval first.

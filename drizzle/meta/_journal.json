@@ -8,6 +8,13 @@
       "when": 1787644629703,
       "tag": "0000_white_lord_hawal",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1788045255665,
+      "tag": "0001_colorful_joshua_kane",
+      "breakpoints": true
     }
   ]
 }
