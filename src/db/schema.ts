@@ -163,3 +163,17 @@ export const apiKeys = pgTable("api_keys", {
     onDelete: "set null",
   }),
 });
+
+// This table counts demand and stores no IP address, user agent, or email because
+// the count does not need to identify anyone. userId is recorded only for an
+// already-valid dashboard session; it is nullable because signed-out arrivals matter most.
+export const playgroundAttempts = pgTable("playground_attempts", {
+  id: uuid("id")
+    .primaryKey()
+    .default(sql`gen_random_uuid()`),
+  reason: text("reason").notNull(),
+  userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
