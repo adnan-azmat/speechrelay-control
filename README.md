@@ -66,6 +66,9 @@ commit.
 | `STRIPE_SUCCESS_URL`      | `http://localhost:3000/billing/success`                       | Checkout redirect after successful payment                                             |
 | `STRIPE_CANCEL_URL`       | `http://localhost:3000/billing/cancel`                        | Checkout redirect after cancellation                                                   |
 
+`WORKER_HEALTH_URL` is the unauthenticated `/ready` URL of the worker fleet.
+When it is unset, the status route answers `"unknown"` and never probes.
+
 None of these are provisioned yet. Creating the Azure resources behind
 `DATABASE_URL` or `KEYSTORE_TABLE_ENDPOINT` needs the owner's approval first.
 
