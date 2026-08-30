@@ -11,6 +11,7 @@ export async function createCheckoutSession(args: {
   config: BillingConfig;
   customerEmail: string;
   clientReferenceId: string;
+  metadata?: Record<string, string>;
   fetchImpl?: typeof fetch;
 }): Promise<{ id: string; url: string }> {
   const body = new URLSearchParams({
@@ -22,6 +23,9 @@ export async function createCheckoutSession(args: {
     success_url: args.config.successUrl,
     cancel_url: args.config.cancelUrl,
   });
+  for (const [key, value] of Object.entries(args.metadata ?? {})) {
+    body.set(`metadata[${key}]`, value);
+  }
   const response = await (args.fetchImpl ?? fetch)(
     "https://api.stripe.com/v1/checkout/sessions",
     {

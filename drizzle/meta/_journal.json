@@ -15,6 +15,13 @@
       "when": 1788045255665,
       "tag": "0001_colorful_joshua_kane",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1788084892430,
+      "tag": "0002_dark_four_speaker_waitlist",
+      "breakpoints": true
     }
   ]
 }
