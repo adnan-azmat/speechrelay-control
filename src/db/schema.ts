@@ -1,5 +1,6 @@
 import {
   bigint,
+  boolean,
   integer,
   pgTable,
   primaryKey,
@@ -90,6 +91,18 @@ export const billingEvents = pgTable("billing_events", {
     .notNull()
     .defaultNow(),
 });
+export const apiAccessWaitlist = pgTable("api_access_waitlist", {
+  email: text("email").primaryKey(),
+  companyOrUseCase: text("company_or_use_case"),
+  needsFourSpeakers: boolean("needs_four_speakers").notNull().default(false),
+  source: text("source").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 export const memberships = pgTable(
   "memberships",
   {
@@ -121,6 +134,19 @@ export const projects = pgTable(
     archivedAt: timestamp("archived_at", { withTimezone: true }),
   },
   (t) => [unique().on(t.organizationId, t.slug)],
+);
+export const projectEntitlements = pgTable(
+  "project_entitlements",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    activatedAt: timestamp("activated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.code] })],
 );
 export const apiKeys = pgTable("api_keys", {
   keyId: text("key_id").primaryKey(),

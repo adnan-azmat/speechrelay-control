@@ -4,6 +4,10 @@ import { billingEvents, organizations } from "@/db/schema";
 import { getBillingConfig } from "@/lib/billing/config";
 import { verifyStripeSignature } from "@/lib/billing/signature";
 import { error } from "@/lib/http";
+import {
+  activateFourSpeakerEntitlement,
+  FOUR_SPEAKER_ENTITLEMENT,
+} from "@/lib/billing/entitlements";
 
 export const runtime = "nodejs";
 
@@ -13,6 +17,7 @@ type StripeObject = {
   subscription?: unknown;
   client_reference_id?: unknown;
   status?: unknown;
+  metadata?: unknown;
 };
 
 type StripeEvent = {
@@ -23,6 +28,11 @@ type StripeEvent = {
 
 function stringValue(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
+}
+
+function metadataValue(metadata: unknown, key: string): string | undefined {
+  if (!metadata || typeof metadata !== "object") return undefined;
+  return stringValue((metadata as Record<string, unknown>)[key]);
 }
 
 export async function POST(request: Request) {
@@ -95,6 +105,14 @@ export async function POST(request: Request) {
           updatedAt: new Date(),
         })
         .where(eq(organizations.id, organizationId));
+      if (
+        metadataValue(object.metadata, "entitlement") ===
+        FOUR_SPEAKER_ENTITLEMENT
+      ) {
+        const projectId = metadataValue(object.metadata, "project_id");
+        if (projectId)
+          await activateFourSpeakerEntitlement(tx, projectId, organizationId);
+      }
       return;
     }
 

@@ -2,7 +2,15 @@ import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { freshDb } from "./helpers/db";
-import { memberships, organizations, sessions, users } from "@/db/schema";
+import {
+  billingEvents,
+  memberships,
+  organizations,
+  projectEntitlements,
+  projects,
+  sessions,
+  users,
+} from "@/db/schema";
 import { POST as checkout } from "@/app/api/billing/checkout/route";
 import { POST as webhook } from "@/app/api/billing/webhook/route";
 
@@ -41,7 +49,14 @@ async function seed() {
     userId: "u1",
     expires: new Date(Date.now() + 60_000),
   });
-  return { db, org };
+  const project = (
+    await db
+      .insert(projects)
+      .values({ organizationId: org.id, name: "API", slug: "api" })
+      .returning()
+  )[0];
+  if (!project) throw new Error("seed project");
+  return { db, org, project };
 }
 
 function checkoutRequest(organizationId: string, authenticated = true) {
@@ -52,6 +67,21 @@ function checkoutRequest(organizationId: string, authenticated = true) {
       ...(authenticated ? { cookie: "authjs.session-token=live" } : {}),
     },
     body: JSON.stringify({ organizationId }),
+  });
+}
+
+function fourSpeakerCheckoutRequest(organizationId: string, projectId: string) {
+  return new Request("http://x/api/billing/checkout", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      cookie: "authjs.session-token=live",
+    },
+    body: JSON.stringify({
+      organizationId,
+      projectId,
+      product: "four_speaker_sessions",
+    }),
   });
 }
 
@@ -83,6 +113,18 @@ describe("billing routes", () => {
     await expect(response.json()).resolves.toEqual({
       error: { code: "billing_disabled", message: "Billing is not configured" },
     });
+  });
+
+  it("keeps the four-speaker purchase dark while billing is unconfigured", async () => {
+    const { db, org, project } = await seed();
+    const response = await checkout(
+      fourSpeakerCheckoutRequest(org.id, project.id),
+    );
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      error: { code: "billing_disabled", message: "Billing is not configured" },
+    });
+    expect(await db.select().from(projectEntitlements)).toEqual([]);
   });
 
   it("returns 401 for an unauthenticated checkout", async () => {
@@ -120,6 +162,93 @@ describe("billing routes", () => {
     });
   });
 
+  it("creates a configured four-speaker checkout and grants its project on webhook completion", async () => {
+    configureBilling();
+    const { db, org, project } = await seed();
+    let posted: URLSearchParams | undefined;
+    globalThis.fetch = (async (_url, init) => {
+      posted = new URLSearchParams(init?.body as URLSearchParams);
+      return Response.json({
+        id: "cs_four",
+        url: "https://checkout.example.test/cs_four",
+      });
+    }) as typeof fetch;
+    expect(
+      (await checkout(fourSpeakerCheckoutRequest(org.id, project.id))).status,
+    ).toBe(200);
+    expect(Object.fromEntries(posted ?? [])).toEqual(
+      expect.objectContaining({
+        "metadata[entitlement]": "four_speaker_sessions",
+        "metadata[project_id]": project.id,
+      }),
+    );
+    const event = {
+      id: "evt_four",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          client_reference_id: org.id,
+          customer: "cus_4",
+          subscription: "sub_4",
+          status: "active",
+          metadata: {
+            entitlement: "four_speaker_sessions",
+            project_id: project.id,
+          },
+        },
+      },
+    };
+    expect((await webhook(signedWebhook(event))).status).toBe(200);
+    expect(await db.select().from(projectEntitlements)).toEqual([
+      expect.objectContaining({
+        projectId: project.id,
+        code: "four_speaker_sessions",
+      }),
+    ]);
+  });
+
+  it("makes a replayed four-speaker webhook a no-op", async () => {
+    configureBilling();
+    const { db, org, project } = await seed();
+    const event = {
+      id: "evt_four_replay",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          client_reference_id: org.id,
+          metadata: {
+            entitlement: "four_speaker_sessions",
+            project_id: project.id,
+          },
+        },
+      },
+    };
+    expect((await webhook(signedWebhook(event))).status).toBe(200);
+    const replay = {
+      ...event,
+      data: {
+        object: {
+          ...event.data.object,
+          customer: "cus_changed",
+          status: "canceled",
+        },
+      },
+    };
+    expect((await webhook(signedWebhook(replay))).status).toBe(200);
+    expect(await db.select().from(projectEntitlements)).toHaveLength(1);
+    expect(await db.select().from(billingEvents)).toEqual([
+      expect.objectContaining({ id: "evt_four_replay" }),
+    ]);
+    expect(
+      (
+        await db
+          .select()
+          .from(organizations)
+          .where(eq(organizations.id, org.id))
+      )[0],
+    ).toEqual(expect.objectContaining({ subscriptionStatus: null }));
+  });
+
   it("rejects webhooks with an invalid signature", async () => {
     configureBilling();
     const response = await webhook(
@@ -132,6 +261,32 @@ describe("billing routes", () => {
     await expect(response.json()).resolves.toEqual({
       error: { code: "invalid_signature", message: "Signature is invalid" },
     });
+  });
+
+  it("rejects a bad signature without granting a four-speaker entitlement", async () => {
+    configureBilling();
+    const { db, org, project } = await seed();
+    const response = await webhook(
+      signedWebhook(
+        {
+          id: "evt_four_bad",
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              client_reference_id: org.id,
+              metadata: {
+                entitlement: "four_speaker_sessions",
+                project_id: project.id,
+              },
+            },
+          },
+        },
+        "wrong",
+      ),
+    );
+    expect(response.status).toBe(400);
+    expect(await db.select().from(projectEntitlements)).toEqual([]);
+    expect(await db.select().from(billingEvents)).toEqual([]);
   });
 
   it("updates an organization for checkout completion and ignores a replay", async () => {
