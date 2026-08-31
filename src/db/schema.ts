@@ -177,3 +177,44 @@ export const playgroundAttempts = pgTable("playground_attempts", {
     .notNull()
     .defaultNow(),
 });
+
+// The lifetime free-tier ledger. Keyed on the OAuth provider's stable account
+// id, never on the email address: a user can change their Google/GitHub email
+// and would otherwise look like a brand-new account. Deliberately carries NO
+// foreign key to users — deleting and recreating the user row must NOT reset
+// the lifetime budget, which is the whole point of the gate (speechrelay#74).
+export const playgroundLedger = pgTable(
+  "playground_ledger",
+  {
+    provider: text("provider").notNull(),
+    providerAccountId: text("provider_account_id").notNull(),
+    consumedAudioSeconds: bigint("consumed_audio_seconds", { mode: "number" })
+      .notNull()
+      .default(0),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.providerAccountId] })],
+);
+
+// One row per playground key ever issued, so consumption can be reconciled back
+// to the account that caused it after the key itself has expired. Also carries
+// no foreign key to users, for the same reason as the ledger.
+export const playgroundGrants = pgTable("playground_grants", {
+  keyId: text("key_id").primaryKey(),
+  provider: text("provider").notNull(),
+  providerAccountId: text("provider_account_id").notNull(),
+  grantedAt: timestamp("granted_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  quotaAudioSeconds: bigint("quota_audio_seconds", {
+    mode: "number",
+  }).notNull(),
+  settledAudioSeconds: bigint("settled_audio_seconds", { mode: "number" })
+    .notNull()
+    .default(0),
+});

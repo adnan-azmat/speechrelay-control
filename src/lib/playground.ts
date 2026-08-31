@@ -3,6 +3,7 @@ export type PlaygroundConfig = {
   tokenTtlSeconds: number;
   audioSeconds: number;
   grantsPerDay: number;
+  lifetimeAudioSeconds: number;
 };
 
 function positiveNumber(value: string | undefined, name: string): number {
@@ -32,6 +33,10 @@ export function getPlaygroundConfig(
     grantsPerDay: positiveNumber(
       env.PLAYGROUND_GRANTS_PER_DAY ?? "5",
       "PLAYGROUND_GRANTS_PER_DAY",
+    ),
+    lifetimeAudioSeconds: positiveNumber(
+      env.PLAYGROUND_LIFETIME_AUDIO_SECONDS ?? "3600",
+      "PLAYGROUND_LIFETIME_AUDIO_SECONDS",
     ),
   };
 }
