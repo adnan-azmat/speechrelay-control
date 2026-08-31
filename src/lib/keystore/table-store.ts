@@ -10,20 +10,24 @@ type TableClient = {
   }): AsyncIterable<T>;
 };
 
-/** UNVERIFIED against real Azure Table Storage, matching the worker's equivalent backend. */
+/**
+ * Verified against real Azure Table Storage on 2026-08-31: the JS SDK accepts
+ * camelCase entity keys and serialises them to PascalCase wire names. OData
+ * filters deliberately use those PascalCase wire names.
+ */
 export class TableKeyStore implements KeyStore {
   constructor(private readonly client: TableClient) {}
 
   async put(record: KeyRecord): Promise<void> {
     await this.client.upsertEntity(
-      { PartitionKey: "apikey", RowKey: record.key_id, ...record },
+      { partitionKey: "apikey", rowKey: record.key_id, ...record },
       "Replace",
     );
   }
 
   async revoke(keyId: string, revokedAt: string): Promise<void> {
     await this.client.upsertEntity(
-      { PartitionKey: "apikey", RowKey: keyId, revoked_at: revokedAt },
+      { partitionKey: "apikey", rowKey: keyId, revoked_at: revokedAt },
       "Merge",
     );
   }
@@ -33,6 +37,7 @@ export class TableKeyStore implements KeyStore {
       throw new Error("Table client does not support listing key records");
     }
     const records: KeyRecord[] = [];
+    // OData filters refer to Azure Table Storage's PascalCase wire property names.
     for await (const entity of this.client.listEntities<KeyRecord>({
       queryOptions: { filter: "PartitionKey eq 'apikey'" },
     })) {
