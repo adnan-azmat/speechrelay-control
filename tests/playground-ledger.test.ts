@@ -249,6 +249,44 @@ describe("playground lifetime ledger", () => {
     expect(grant?.settledAudioSeconds).toBe(250);
   });
 
+  it("settles a fractional observation and preserves it in the grant", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await db.insert(playgroundGrants).values({
+      keyId: "fractional-key",
+      provider: "google",
+      providerAccountId: "g-123",
+      quotaAudioSeconds: 300,
+      settledAudioSeconds: 0,
+    });
+    await putRecord("fractional-key", 10.9945625, 300);
+
+    expect(await reconcileLedger(db, ACCOUNT)).toBe(10.9945625);
+    const grant = (await db.select().from(playgroundGrants))[0];
+    expect(grant?.settledAudioSeconds).toBe(10.9945625);
+  });
+
+  it("settles fractional cumulative records by maximum, never by sum", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await db.insert(playgroundGrants).values({
+      keyId: "fractional-max-key",
+      provider: "google",
+      providerAccountId: "g-123",
+      quotaAudioSeconds: 300,
+      settledAudioSeconds: 0,
+    });
+
+    await putRecord("fractional-max-key", 10.9945625, 300);
+    expect(await reconcileLedger(db, ACCOUNT)).toBe(10.9945625);
+    await putRecord("fractional-max-key", 32.789875, 300);
+    expect(await reconcileLedger(db, ACCOUNT)).toBe(32.789875);
+    await putRecord("fractional-max-key", 20.5, 300);
+    expect(await reconcileLedger(db, ACCOUNT)).toBe(32.789875);
+    const grant = (await db.select().from(playgroundGrants))[0];
+    expect(grant?.settledAudioSeconds).toBe(32.789875);
+  });
+
   it("clamps the issued quota to the remaining lifetime budget", async () => {
     const { db } = await seed();
     await enableStore();
@@ -272,6 +310,31 @@ describe("playground lifetime ledger", () => {
         .where(eq(playgroundGrants.keyId, keyId))
     )[0];
     expect(grant?.quotaAudioSeconds).toBe(200);
+  });
+
+  it("clamps the issued quota to a fractional remaining lifetime budget", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await db.insert(playgroundGrants).values({
+      keyId: "old-fractional-key",
+      provider: "google",
+      providerAccountId: "g-123",
+      quotaAudioSeconds: 3600,
+      settledAudioSeconds: 3400.125,
+    });
+
+    const keyId = await issueGrant();
+    const record = (await (await getKeyStore()).list()).find(
+      (item) => item.key_id === keyId,
+    );
+    expect(record?.quota_audio_seconds).toBe(199.875);
+    const grant = (
+      await db
+        .select()
+        .from(playgroundGrants)
+        .where(eq(playgroundGrants.keyId, keyId))
+    )[0];
+    expect(grant?.quotaAudioSeconds).toBe(199.875);
   });
 
   it("treats a null quota as unlimited, never as zero", async () => {
