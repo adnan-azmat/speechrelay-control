@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, count, eq, gt } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { apiKeys, memberships, projects } from "@/db/schema";
+import { apiKeys, memberships, playgroundGrants, projects } from "@/db/schema";
 import { error } from "@/lib/http";
 import {
   digest,
@@ -14,7 +14,18 @@ import {
   playgroundCorsHeaders,
   playgroundExpiresAt,
 } from "@/lib/playground";
+import {
+  reconcileLedger,
+  remainingSeconds,
+  resolvePlaygroundAccount,
+} from "@/lib/playground-ledger";
 import { getSessionUser } from "@/lib/auth/session";
+
+type GrantOutcome =
+  | { kind: "issued" }
+  | { kind: "limited" }
+  | { kind: "account_unverified" }
+  | { kind: "lifetime_exhausted" };
 
 export const runtime = "nodejs";
 
@@ -109,7 +120,7 @@ export async function POST(request: Request) {
     digest: digest(salt, issued.secret),
   };
   try {
-    const limited = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx): Promise<GrantOutcome> => {
       await tx
         .insert(projects)
         .values({
@@ -131,6 +142,22 @@ export async function POST(request: Request) {
       )[0];
       if (!project) throw new Error("playground project was not created");
       record.project_id = project.id;
+      // The lifetime gate fails closed: no linked OAuth account means no
+      // durable identity to ledger against, so refuse rather than issue.
+      const account = await resolvePlaygroundAccount(tx, user.id);
+      if (!account) return { kind: "account_unverified" };
+      const consumed = await reconcileLedger(tx, account);
+      const remaining = remainingSeconds(
+        access.config.lifetimeAudioSeconds,
+        consumed,
+      );
+      if (remaining <= 0) return { kind: "lifetime_exhausted" };
+      // Clamp to the remaining budget; without this a user close to the
+      // lifetime limit would overshoot it by a full audioSeconds grant.
+      record.quota_audio_seconds = Math.min(
+        access.config.audioSeconds,
+        remaining,
+      );
       const since = new Date(createdAt.getTime() - 24 * 60 * 60 * 1000);
       const grants =
         (
@@ -145,7 +172,7 @@ export async function POST(request: Request) {
               ),
             )
         )[0]?.value ?? 0;
-      if (grants >= access.config.grantsPerDay) return true;
+      if (grants >= access.config.grantsPerDay) return { kind: "limited" };
       await tx.insert(apiKeys).values({
         keyId: issued.keyId,
         projectId: project.id,
@@ -155,13 +182,43 @@ export async function POST(request: Request) {
         createdAt,
         createdByUserId: user.id,
       });
+      await tx.insert(playgroundGrants).values({
+        keyId: issued.keyId,
+        provider: account.provider,
+        providerAccountId: account.providerAccountId,
+        quotaAudioSeconds: record.quota_audio_seconds,
+        settledAudioSeconds: 0,
+      });
       // This callback cannot protect against a PostgreSQL COMMIT failure after
       // put() succeeds. That rare failure can leave an authenticating store
       // record without an api_keys row; reconciliation remains manual.
       await (await getKeyStore()).put(record);
-      return false;
+      return { kind: "issued" };
     });
-    if (limited) {
+    if (outcome.kind === "account_unverified") {
+      return Response.json(
+        {
+          error: {
+            code: "playground_account_unverified",
+            message:
+              "Playground access requires signing in with Google or GitHub.",
+          },
+        },
+        { status: 403, headers: cors },
+      );
+    }
+    if (outcome.kind === "lifetime_exhausted") {
+      return Response.json(
+        {
+          error: {
+            code: "playground_lifetime_exhausted",
+            message: `You have used all ${access.config.lifetimeAudioSeconds} seconds of free playground audio for this account.`,
+          },
+        },
+        { status: 403, headers: cors },
+      );
+    }
+    if (outcome.kind === "limited") {
       return Response.json(
         {
           error: {

@@ -1,0 +1,332 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { POST } from "@/app/api/playground/token/route";
+import {
+  accounts,
+  apiKeys,
+  memberships,
+  organizations,
+  playgroundGrants,
+  playgroundLedger,
+  sessions,
+  users,
+} from "@/db/schema";
+import { freshDb } from "./helpers/db";
+import { formatTimestamp, getKeyStore } from "@/lib/keystore";
+import {
+  reconcileLedger,
+  remainingSeconds,
+  resolvePlaygroundAccount,
+  type LedgerAccount,
+} from "@/lib/playground-ledger";
+
+const ACCOUNT: LedgerAccount = {
+  provider: "google",
+  providerAccountId: "g-123",
+};
+
+afterEach(() => {
+  delete process.env.KEYSTORE_FILE_PATH;
+  delete process.env.KEYSTORE_BACKEND;
+  delete process.env.PLAYGROUND_ORIGIN;
+  delete process.env.PLAYGROUND_TOKEN_TTL_SECONDS;
+  delete process.env.PLAYGROUND_AUDIO_SECONDS;
+  delete process.env.PLAYGROUND_GRANTS_PER_DAY;
+  delete process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS;
+});
+
+async function seed(userId = "u1") {
+  const { db } = await freshDb();
+  await db.insert(users).values({ id: userId, email: "one@example.test" });
+  await db.insert(accounts).values({
+    userId,
+    type: "oauth",
+    provider: ACCOUNT.provider,
+    providerAccountId: ACCOUNT.providerAccountId,
+  });
+  const org = (
+    await db
+      .insert(organizations)
+      .values({ name: "One", slug: "one" })
+      .returning()
+  )[0];
+  if (!org) throw new Error("seed org");
+  await db
+    .insert(memberships)
+    .values({ organizationId: org.id, userId, role: "member" });
+  await db.insert(sessions).values({
+    sessionToken: "live",
+    userId,
+    expires: new Date(Date.now() + 60_000),
+  });
+  return { db, organizationId: org.id };
+}
+
+function request() {
+  return new Request("https://control.example/api/playground/token", {
+    method: "POST",
+    headers: { cookie: "authjs.session-token=live" },
+  });
+}
+
+async function enableStore() {
+  const directory = await mkdtemp(join(tmpdir(), "srk-ledger-"));
+  process.env.KEYSTORE_FILE_PATH = join(directory, "keys.json");
+  process.env.PLAYGROUND_ORIGIN = "https://play.speechrelay.online";
+}
+
+// Simulates the worker reporting cumulative processed audio for a key.
+async function observe(keyId: string, consumedSeconds: number) {
+  const store = await getKeyStore();
+  const record = (await store.list()).find((item) => item.key_id === keyId);
+  if (!record) throw new Error(`no key-store record for ${keyId}`);
+  await store.put({ ...record, consumed_audio_seconds: consumedSeconds });
+}
+
+async function putRecord(
+  keyId: string,
+  consumedSeconds: number,
+  quotaSeconds: number | null,
+) {
+  const stamp = formatTimestamp(new Date("2026-08-31T00:00:00.000Z"));
+  await (
+    await getKeyStore()
+  ).put({
+    key_id: keyId,
+    label: "playground",
+    created_at: stamp,
+    revoked_at: null,
+    last_used_at: null,
+    quota_audio_seconds: quotaSeconds,
+    consumed_audio_seconds: consumedSeconds,
+    expires_at: null,
+    scopes: "asr",
+    project_id: null,
+    salt: "00".repeat(16),
+    digest: "00".repeat(32),
+  });
+}
+
+async function issueGrant(): Promise<string> {
+  const response = await POST(request());
+  expect(response!.status).toBe(201);
+  const body = (await response!.json()) as { token: string };
+  const keyId = /^srk_([a-z2-7]{16})_/.exec(body.token)?.[1];
+  if (!keyId) throw new Error("unparseable token");
+  return keyId;
+}
+
+describe("playground lifetime ledger", () => {
+  it("refuses further grants once the lifetime budget is consumed", async () => {
+    const { db } = await seed();
+    await enableStore();
+    process.env.PLAYGROUND_GRANTS_PER_DAY = "20";
+    // 12 grants of 300 s each = 3600 s, the whole default lifetime budget.
+    for (let grant = 0; grant < 12; grant += 1) {
+      const keyId = await issueGrant();
+      await observe(keyId, 300);
+    }
+    const response = await POST(request());
+    expect(response!.status).toBe(403);
+    expect(response!.headers.get("access-control-allow-origin")).toBe(
+      "https://play.speechrelay.online",
+    );
+    expect(await response!.json()).toEqual({
+      error: {
+        code: "playground_lifetime_exhausted",
+        message:
+          "You have used all 3600 seconds of free playground audio for this account.",
+      },
+    });
+    expect(await db.select().from(playgroundLedger)).toEqual([
+      expect.objectContaining({
+        provider: "google",
+        providerAccountId: "g-123",
+        consumedAudioSeconds: 3600,
+      }),
+    ]);
+  });
+
+  it("does not reset the ledger when the user changes email", async () => {
+    const { db } = await seed();
+    await enableStore();
+    process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS = "300";
+    const keyId = await issueGrant();
+    await observe(keyId, 300);
+    expect((await POST(request()))!.status).toBe(403);
+    await db
+      .update(users)
+      .set({ email: "changed@example.test" })
+      .where(eq(users.id, "u1"));
+    expect(await db.select().from(playgroundLedger)).toEqual([
+      expect.objectContaining({
+        provider: "google",
+        providerAccountId: "g-123",
+        consumedAudioSeconds: 300,
+      }),
+    ]);
+    const response = await POST(request());
+    expect(response!.status).toBe(403);
+    expect(await response!.json()).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({
+          code: "playground_lifetime_exhausted",
+        }),
+      }),
+    );
+  });
+
+  it("does not reset the ledger when the users row is deleted and recreated", async () => {
+    const { db, organizationId } = await seed();
+    await enableStore();
+    process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS = "300";
+    const keyId = await issueGrant();
+    await observe(keyId, 300);
+    expect((await POST(request()))!.status).toBe(403);
+    // Deleting the users row cascades accounts, sessions and memberships, but
+    // playground_ledger and playground_grants carry no foreign key to users.
+    await db.delete(users).where(eq(users.id, "u1"));
+    await db.insert(users).values({ id: "u2", email: "one@example.test" });
+    await db.insert(accounts).values({
+      userId: "u2",
+      type: "oauth",
+      provider: "google",
+      providerAccountId: "g-123",
+    });
+    await db
+      .insert(memberships)
+      .values({ organizationId, userId: "u2", role: "member" });
+    await db.insert(sessions).values({
+      sessionToken: "live",
+      userId: "u2",
+      expires: new Date(Date.now() + 60_000),
+    });
+    expect(await resolvePlaygroundAccount(db, "u2")).toEqual({
+      provider: "google",
+      providerAccountId: "g-123",
+    });
+    // The acceptance assertion for speechrelay#74: same (provider,
+    // providerAccountId), different users.id — the lifetime total survives.
+    expect(await db.select().from(playgroundLedger)).toEqual([
+      expect.objectContaining({
+        provider: "google",
+        providerAccountId: "g-123",
+        consumedAudioSeconds: 300,
+      }),
+    ]);
+    const response = await POST(request());
+    expect(response!.status).toBe(403);
+    expect(await response!.json()).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({
+          code: "playground_lifetime_exhausted",
+        }),
+      }),
+    );
+  });
+
+  it("settles cumulative records by maximum, never by sum", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await db.insert(playgroundGrants).values({
+      keyId: "k1",
+      provider: "google",
+      providerAccountId: "g-123",
+      quotaAudioSeconds: 300,
+      settledAudioSeconds: 0,
+    });
+    await putRecord("k1", 100, 300);
+    expect(await reconcileLedger(db, ACCOUNT)).toBe(100);
+    await putRecord("k1", 250, 300);
+    expect(await reconcileLedger(db, ACCOUNT)).toBe(250);
+    // A lower observation must never reduce the settled value.
+    await putRecord("k1", 200, 300);
+    expect(await reconcileLedger(db, ACCOUNT)).toBe(250);
+    const grant = (await db.select().from(playgroundGrants))[0];
+    expect(grant?.settledAudioSeconds).toBe(250);
+  });
+
+  it("clamps the issued quota to the remaining lifetime budget", async () => {
+    const { db } = await seed();
+    await enableStore();
+    // 3400 s already settled on an earlier key; only 200 s remain.
+    await db.insert(playgroundGrants).values({
+      keyId: "old-key",
+      provider: "google",
+      providerAccountId: "g-123",
+      quotaAudioSeconds: 3600,
+      settledAudioSeconds: 3400,
+    });
+    const keyId = await issueGrant();
+    const record = (await (await getKeyStore()).list()).find(
+      (item) => item.key_id === keyId,
+    );
+    expect(record?.quota_audio_seconds).toBe(200);
+    const grant = (
+      await db
+        .select()
+        .from(playgroundGrants)
+        .where(eq(playgroundGrants.keyId, keyId))
+    )[0];
+    expect(grant?.quotaAudioSeconds).toBe(200);
+  });
+
+  it("treats a null quota as unlimited, never as zero", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await db.insert(playgroundGrants).values({
+      keyId: "k-null",
+      provider: "google",
+      providerAccountId: "g-123",
+      quotaAudioSeconds: 300,
+      settledAudioSeconds: 0,
+    });
+    await putRecord("k-null", 250, null);
+    expect(await reconcileLedger(db, ACCOUNT)).toBe(250);
+    expect(await db.select().from(playgroundLedger)).toEqual([
+      expect.objectContaining({ consumedAudioSeconds: 250 }),
+    ]);
+  });
+
+  it("refuses a signed-in user with no OAuth account", async () => {
+    const { db } = await freshDb();
+    await db.insert(users).values({ id: "u1", email: "one@example.test" });
+    const org = (
+      await db
+        .insert(organizations)
+        .values({ name: "One", slug: "one" })
+        .returning()
+    )[0];
+    if (!org) throw new Error("seed org");
+    await db
+      .insert(memberships)
+      .values({ organizationId: org.id, userId: "u1", role: "member" });
+    await db.insert(sessions).values({
+      sessionToken: "live",
+      userId: "u1",
+      expires: new Date(Date.now() + 60_000),
+    });
+    await enableStore();
+    const response = await POST(request());
+    expect(response!.status).toBe(403);
+    expect(response!.headers.get("access-control-allow-origin")).toBe(
+      "https://play.speechrelay.online",
+    );
+    expect(await response!.json()).toEqual({
+      error: {
+        code: "playground_account_unverified",
+        message: "Playground access requires signing in with Google or GitHub.",
+      },
+    });
+    expect(await db.select().from(apiKeys)).toEqual([]);
+  });
+
+  it("computes remaining seconds without going negative", () => {
+    expect(remainingSeconds(3600, 100)).toBe(3500);
+    expect(remainingSeconds(3600, 3600)).toBe(0);
+    expect(remainingSeconds(3600, 4000)).toBe(0);
+  });
+});

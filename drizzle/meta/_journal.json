@@ -29,6 +29,13 @@
       "when": 1788095068739,
       "tag": "0003_naive_paibok",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1788166541644,
+      "tag": "0004_deep_kabuki",
+      "breakpoints": true
     }
   ]
 }

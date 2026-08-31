@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { POST, OPTIONS } from "@/app/api/playground/token/route";
 import {
+  accounts,
   apiKeys,
   memberships,
   organizations,
@@ -21,11 +22,18 @@ afterEach(() => {
   delete process.env.PLAYGROUND_TOKEN_TTL_SECONDS;
   delete process.env.PLAYGROUND_AUDIO_SECONDS;
   delete process.env.PLAYGROUND_GRANTS_PER_DAY;
+  delete process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS;
 });
 
 async function seed(withMembership = true) {
   const { db } = await freshDb();
   await db.insert(users).values({ id: "u1", email: "one@example.test" });
+  await db.insert(accounts).values({
+    userId: "u1",
+    type: "oauth",
+    provider: "google",
+    providerAccountId: "google-u1",
+  });
   if (withMembership) {
     const org = (
       await db
