@@ -1,6 +1,7 @@
 import {
   bigint,
   boolean,
+  doublePrecision,
   integer,
   pgTable,
   primaryKey,
@@ -188,7 +189,7 @@ export const playgroundLedger = pgTable(
   {
     provider: text("provider").notNull(),
     providerAccountId: text("provider_account_id").notNull(),
-    consumedAudioSeconds: bigint("consumed_audio_seconds", { mode: "number" })
+    consumedAudioSeconds: doublePrecision("consumed_audio_seconds")
       .notNull()
       .default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -211,10 +212,8 @@ export const playgroundGrants = pgTable("playground_grants", {
   grantedAt: timestamp("granted_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-  quotaAudioSeconds: bigint("quota_audio_seconds", {
-    mode: "number",
-  }).notNull(),
-  settledAudioSeconds: bigint("settled_audio_seconds", { mode: "number" })
+  quotaAudioSeconds: doublePrecision("quota_audio_seconds").notNull(),
+  settledAudioSeconds: doublePrecision("settled_audio_seconds")
     .notNull()
     .default(0),
 });
