@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { POST } from "@/app/api/playground/token/route";
 import {
   accounts,
@@ -36,6 +36,7 @@ afterEach(() => {
   delete process.env.PLAYGROUND_AUDIO_SECONDS;
   delete process.env.PLAYGROUND_GRANTS_PER_DAY;
   delete process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS;
+  delete process.env.PLAYGROUND_UNLIMITED_ACCOUNTS;
 });
 
 async function seed(userId = "u1") {
@@ -119,6 +120,14 @@ async function issueGrant(): Promise<string> {
   return keyId;
 }
 
+async function applyUnlimitedGrantMigration(
+  db: Awaited<ReturnType<typeof seed>>["db"],
+) {
+  await db.execute(
+    sql`ALTER TABLE playground_grants ALTER COLUMN quota_audio_seconds DROP NOT NULL`,
+  );
+}
+
 describe("playground lifetime ledger", () => {
   it("refuses further grants once the lifetime budget is consumed", async () => {
     const { db } = await seed();
@@ -148,6 +157,97 @@ describe("playground lifetime ledger", () => {
         consumedAudioSeconds: 3600,
       }),
     ]);
+  });
+
+  it.each([undefined, ""])(
+    "treats an %s allowlist as empty for the lifetime limit",
+    async (allowlist) => {
+      const { db } = await seed();
+      await enableStore();
+      process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS = "300";
+      if (allowlist === undefined) {
+        delete process.env.PLAYGROUND_UNLIMITED_ACCOUNTS;
+      } else {
+        process.env.PLAYGROUND_UNLIMITED_ACCOUNTS = allowlist;
+      }
+      const keyId = await issueGrant();
+      await observe(keyId, 300);
+      const response = await POST(request());
+      expect(response!.status).toBe(403);
+      expect(await response!.json()).toEqual(
+        expect.objectContaining({
+          error: expect.objectContaining({
+            code: "playground_lifetime_exhausted",
+          }),
+        }),
+      );
+      expect(await db.select().from(apiKeys)).toHaveLength(1);
+    },
+  );
+
+  it("issues unlimited grants for an allowlisted provider account and still records usage", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await applyUnlimitedGrantMigration(db);
+    process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS = "300";
+    process.env.PLAYGROUND_GRANTS_PER_DAY = "1";
+    process.env.PLAYGROUND_UNLIMITED_ACCOUNTS = "GoOgLe:g-123";
+    const firstKeyId = await issueGrant();
+    await observe(firstKeyId, 300);
+    const keyId = await issueGrant();
+    const record = (await (await getKeyStore()).list()).find(
+      (item) => item.key_id === keyId,
+    );
+    expect(record?.quota_audio_seconds).toBeNull();
+    const grant = (
+      await db
+        .select()
+        .from(playgroundGrants)
+        .where(eq(playgroundGrants.keyId, keyId))
+    )[0];
+    expect(grant?.quotaAudioSeconds).toBeNull();
+    expect(await db.select().from(playgroundGrants)).toHaveLength(2);
+    expect(await db.select().from(playgroundLedger)).toEqual([
+      expect.objectContaining({ consumedAudioSeconds: 300 }),
+    ]);
+  });
+
+  it("does not exempt a non-allowlisted account when the allowlist is non-empty", async () => {
+    const { db } = await seed();
+    await enableStore();
+    process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS = "300";
+    process.env.PLAYGROUND_UNLIMITED_ACCOUNTS = "google:someone-else";
+    const keyId = await issueGrant();
+    await observe(keyId, 300);
+    expect((await POST(request()))!.status).toBe(403);
+
+    const { db: dailyDb } = await seed();
+    await enableStore();
+    process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS = "3600";
+    process.env.PLAYGROUND_GRANTS_PER_DAY = "1";
+    expect((await POST(request()))!.status).toBe(201);
+    expect((await POST(request()))!.status).toBe(429);
+    expect(await db.select().from(apiKeys)).toHaveLength(1);
+    expect(await dailyDb.select().from(apiKeys)).toHaveLength(1);
+  });
+
+  it("does not match an email placed in the provider-account allowlist entry", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await applyUnlimitedGrantMigration(db);
+    process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS = "300";
+    process.env.PLAYGROUND_UNLIMITED_ACCOUNTS = "google:one@example.test";
+    const keyId = await issueGrant();
+    await observe(keyId, 300);
+    const response = await POST(request());
+    expect(response!.status).toBe(403);
+    expect(await response!.json()).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({
+          code: "playground_lifetime_exhausted",
+        }),
+      }),
+    );
   });
 
   it("does not reset the ledger when the user changes email", async () => {

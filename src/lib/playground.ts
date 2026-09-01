@@ -4,6 +4,7 @@ export type PlaygroundConfig = {
   audioSeconds: number;
   grantsPerDay: number;
   lifetimeAudioSeconds: number;
+  unlimitedAccounts: Set<string>;
 };
 
 function positiveNumber(value: string | undefined, name: string): number {
@@ -12,6 +13,29 @@ function positiveNumber(value: string | undefined, name: string): number {
     throw new Error(`${name} must be a positive finite number`);
   }
   return parsed;
+}
+
+function unlimitedAccounts(value: string | undefined): Set<string> {
+  const accounts = new Set<string>();
+  for (const entry of (value ?? "").split(",")) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const separator = trimmed.indexOf(":");
+    if (separator <= 0 || separator === trimmed.length - 1) {
+      throw new Error(
+        "PLAYGROUND_UNLIMITED_ACCOUNTS entries must be provider:providerAccountId",
+      );
+    }
+    const provider = trimmed.slice(0, separator).trim().toLowerCase();
+    const providerAccountId = trimmed.slice(separator + 1);
+    if (!provider || !providerAccountId) {
+      throw new Error(
+        "PLAYGROUND_UNLIMITED_ACCOUNTS entries must be provider:providerAccountId",
+      );
+    }
+    accounts.add(`${provider}:${providerAccountId}`);
+  }
+  return accounts;
 }
 
 export function getPlaygroundConfig(
@@ -38,6 +62,7 @@ export function getPlaygroundConfig(
       env.PLAYGROUND_LIFETIME_AUDIO_SECONDS ?? "3600",
       "PLAYGROUND_LIFETIME_AUDIO_SECONDS",
     ),
+    unlimitedAccounts: unlimitedAccounts(env.PLAYGROUND_UNLIMITED_ACCOUNTS),
   };
 }
 

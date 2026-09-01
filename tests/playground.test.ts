@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,7 @@ afterEach(() => {
   delete process.env.PLAYGROUND_AUDIO_SECONDS;
   delete process.env.PLAYGROUND_GRANTS_PER_DAY;
   delete process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS;
+  delete process.env.PLAYGROUND_UNLIMITED_ACCOUNTS;
 });
 
 async function seed(withMembership = true) {
@@ -69,6 +71,14 @@ async function enableStore() {
   return join(directory, "keys.json");
 }
 
+async function applyUnlimitedGrantMigration(
+  db: Awaited<ReturnType<typeof seed>>,
+) {
+  await db.execute(
+    sql`ALTER TABLE playground_grants ALTER COLUMN quota_audio_seconds DROP NOT NULL`,
+  );
+}
+
 describe("playground token route", () => {
   it("rejects invalid numeric playground configuration", () => {
     expect(() =>
@@ -85,6 +95,32 @@ describe("playground token route", () => {
         PLAYGROUND_AUDIO_SECONDS: "NaN",
       }),
     ).toThrow("PLAYGROUND_AUDIO_SECONDS");
+  });
+
+  it("parses a case-normalized, deduplicated account allowlist and rejects malformed entries", () => {
+    const config = getPlaygroundConfig({
+      NODE_ENV: "test",
+      PLAYGROUND_ORIGIN: "https://play.speechrelay.online",
+      PLAYGROUND_UNLIMITED_ACCOUNTS:
+        " Google:123,google:123,github:CaseSensitiveId ",
+    });
+    expect(config?.unlimitedAccounts).toEqual(
+      new Set(["google:123", "github:CaseSensitiveId"]),
+    );
+    expect(() =>
+      getPlaygroundConfig({
+        NODE_ENV: "test",
+        PLAYGROUND_ORIGIN: "https://play.speechrelay.online",
+        PLAYGROUND_UNLIMITED_ACCOUNTS: "google",
+      }),
+    ).toThrow("PLAYGROUND_UNLIMITED_ACCOUNTS");
+    expect(() =>
+      getPlaygroundConfig({
+        NODE_ENV: "test",
+        PLAYGROUND_ORIGIN: "https://play.speechrelay.online",
+        PLAYGROUND_UNLIMITED_ACCOUNTS: "google:",
+      }),
+    ).toThrow("PLAYGROUND_UNLIMITED_ACCOUNTS");
   });
 
   it("requires a signed-in user before minting", async () => {
@@ -160,6 +196,25 @@ describe("playground token route", () => {
     expect(response!.headers.get("retry-after")).toBe("86400");
     expect(await db.select().from(apiKeys)).toHaveLength(2);
   });
+
+  it.each([undefined, ""])(
+    "treats an %s allowlist as empty for the daily grant limit",
+    async (allowlist) => {
+      const db = await seed();
+      await enableStore();
+      await applyUnlimitedGrantMigration(db);
+      process.env.PLAYGROUND_GRANTS_PER_DAY = "1";
+      if (allowlist === undefined) {
+        delete process.env.PLAYGROUND_UNLIMITED_ACCOUNTS;
+      } else {
+        process.env.PLAYGROUND_UNLIMITED_ACCOUNTS = allowlist;
+      }
+      expect((await POST(request()))!.status).toBe(201);
+      const response = await POST(request());
+      expect(response!.status).toBe(429);
+      expect(await db.select().from(apiKeys)).toHaveLength(1);
+    },
+  );
 
   it("is inert without an allowed origin and rejects other origins without CORS", async () => {
     await seed();

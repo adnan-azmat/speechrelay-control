@@ -212,7 +212,7 @@ export const playgroundGrants = pgTable("playground_grants", {
   grantedAt: timestamp("granted_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-  quotaAudioSeconds: doublePrecision("quota_audio_seconds").notNull(),
+  quotaAudioSeconds: doublePrecision("quota_audio_seconds"),
   settledAudioSeconds: doublePrecision("settled_audio_seconds")
     .notNull()
     .default(0),
