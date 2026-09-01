@@ -43,6 +43,13 @@
       "when": 1788198200059,
       "tag": "0005_awesome_wolfsbane",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1788238970959,
+      "tag": "0006_absurd_whizzer",
+      "breakpoints": true
     }
   ]
 }
