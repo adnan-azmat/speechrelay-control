@@ -8,6 +8,7 @@ import {
   formatTimestamp,
   generateToken,
   getKeyStore,
+  type KeyRecord,
 } from "@/lib/keystore";
 import {
   getPlaygroundConfig,
@@ -105,7 +106,7 @@ export async function POST(request: Request) {
   );
   const stamp = formatTimestamp(createdAt);
   const expiresStamp = formatTimestamp(expiresAt);
-  const record = {
+  const record: KeyRecord = {
     key_id: issued.keyId,
     label: "playground",
     created_at: stamp,
@@ -146,33 +147,40 @@ export async function POST(request: Request) {
       // durable identity to ledger against, so refuse rather than issue.
       const account = await resolvePlaygroundAccount(tx, user.id);
       if (!account) return { kind: "account_unverified" };
+      const unlimited = access.config.unlimitedAccounts.has(
+        `${account.provider.toLowerCase()}:${account.providerAccountId}`,
+      );
       const consumed = await reconcileLedger(tx, account);
-      const remaining = remainingSeconds(
-        access.config.lifetimeAudioSeconds,
-        consumed,
-      );
-      if (remaining <= 0) return { kind: "lifetime_exhausted" };
-      // Clamp to the remaining budget; without this a user close to the
-      // lifetime limit would overshoot it by a full audioSeconds grant.
-      record.quota_audio_seconds = Math.min(
-        access.config.audioSeconds,
-        remaining,
-      );
-      const since = new Date(createdAt.getTime() - 24 * 60 * 60 * 1000);
-      const grants =
-        (
-          await tx
-            .select({ value: count() })
-            .from(apiKeys)
-            .where(
-              and(
-                eq(apiKeys.projectId, project.id),
-                eq(apiKeys.createdByUserId, user.id),
-                gt(apiKeys.createdAt, since),
-              ),
-            )
-        )[0]?.value ?? 0;
-      if (grants >= access.config.grantsPerDay) return { kind: "limited" };
+      if (unlimited) {
+        record.quota_audio_seconds = null;
+      } else {
+        const remaining = remainingSeconds(
+          access.config.lifetimeAudioSeconds,
+          consumed,
+        );
+        if (remaining <= 0) return { kind: "lifetime_exhausted" };
+        // Clamp to the remaining budget; without this a user close to the
+        // lifetime limit would overshoot it by a full audioSeconds grant.
+        record.quota_audio_seconds = Math.min(
+          access.config.audioSeconds,
+          remaining,
+        );
+        const since = new Date(createdAt.getTime() - 24 * 60 * 60 * 1000);
+        const grants =
+          (
+            await tx
+              .select({ value: count() })
+              .from(apiKeys)
+              .where(
+                and(
+                  eq(apiKeys.projectId, project.id),
+                  eq(apiKeys.createdByUserId, user.id),
+                  gt(apiKeys.createdAt, since),
+                ),
+              )
+          )[0]?.value ?? 0;
+        if (grants >= access.config.grantsPerDay) return { kind: "limited" };
+      }
       await tx.insert(apiKeys).values({
         keyId: issued.keyId,
         projectId: project.id,
