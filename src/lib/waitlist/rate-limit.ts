@@ -1,3 +1,16 @@
+// BEST-EFFORT ONLY — this is NOT a real rate limit. See issue #73.
+//
+// The tally below lives in this module's memory. On Vercel a route is a
+// serverless function: many short-lived copies run at once, each with its own
+// empty Map, and every cold start resets the count. The effective limit is
+// therefore 5/hour PER INSTANCE per address, with the instance count set by
+// traffic — not 5/hour per address.
+//
+// The owner accepted this on 2026-09-01 as the honest default until the waitlist
+// has real traffic. The correct fix is a shared counter in Postgres, keyed on a
+// hashed address. Do not read this function as a control that holds in production,
+// and do not cite it as one.
+
 const WINDOW_MS = 60 * 60 * 1000;
 const MAX_REQUESTS = 5;
 const MAX_CLIENTS = 10_000;
