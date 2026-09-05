@@ -38,8 +38,12 @@ jobs:
         run: |
           set -eu
           BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
-          if [ -n "$BASE" ] && git rev-parse --verify --quiet "$BASE" >/dev/null; then
-            node scripts/check-text-hygiene.mjs --base "$BASE"
-          else
-            node scripts/check-text-hygiene.mjs
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then
+            DEFAULT_REF="origin/${{ github.event.repository.default_branch }}"
+            if git rev-parse --verify --quiet "$DEFAULT_REF^{commit}" >/dev/null; then
+              BASE=$(git merge-base HEAD "$DEFAULT_REF")
+            else
+              BASE=$(git rev-list --max-parents=0 HEAD)
+            fi
           fi
+          node scripts/check-text-hygiene.mjs --base "$BASE"
