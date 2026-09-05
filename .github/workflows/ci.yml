@@ -24,3 +24,26 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Text hygiene on changed files (gate only, never reformats)
+        run: |
+          set -eu
+          BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then
+            DEFAULT_REF="origin/${{ github.event.repository.default_branch }}"
+            if git rev-parse --verify --quiet "$DEFAULT_REF^{commit}" >/dev/null; then
+              BASE=$(git merge-base HEAD "$DEFAULT_REF")
+            else
+              BASE=$(git rev-list --max-parents=0 HEAD)
+            fi
+          fi
+          node scripts/check-text-hygiene.mjs --base "$BASE"
