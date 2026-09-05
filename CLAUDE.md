@@ -1,5 +1,21 @@
 # CLAUDE.md — working agreement for agents in this repo
 
+## Agent entry points (Phase 1 foundation)
+
+`AGENTS.md` is the stable entry point for agents in this repo: role,
+toolchain, checks, and the working model (orchestrator vs lanes, routing,
+session start/end). Read it first; this file keeps the repo-specific working
+agreement and references rather than duplicates it.
+
+Strict facts are declared in `.speechrelay/manifest.json` and verified by the
+read-only doctor `scripts/session-doctor.mjs` — anything it cannot verify is
+reported as unknown or stale, never success. `scripts/check-text-hygiene.mjs`
+gates changed files for a missing final newline and never reformats anything.
+Check evidence per SHA lives in `.speechrelay/state/evidence/`; session
+handoff lives in `.speechrelay/state/`. Both are gitignored from within
+`.speechrelay/state/` itself.
+
+
 ## What this is
 
 `speechrelay-control` is the **control plane** for SpeechRelay, the CPU-only
@@ -156,18 +172,3 @@ is the source of truth for tenancy; the key store the worker reads is a
   agent commits at a time.
 - **Never `git add -A`** — a live Cloudflare token sits in an untracked `.env`.
   Stage explicit paths, always.
-
-## Agent entry points (Phase 1 foundation)
-
-`AGENTS.md` is the stable entry point for agents in this repo: role,
-toolchain, checks, and the working model (orchestrator vs lanes, routing,
-session start/end). Read it first; this file keeps the repo-specific working
-agreement and references rather than duplicates it.
-
-Strict facts are declared in `.speechrelay/manifest.json` and verified by the
-read-only doctor `scripts/session-doctor.mjs` — anything it cannot verify is
-reported as unknown or stale, never success. `scripts/check-text-hygiene.mjs`
-gates changed files for a missing final newline and never reformats anything.
-Check evidence per SHA lives in `.speechrelay/state/evidence/`; session
-handoff lives in `.speechrelay/state/`. Both are gitignored from within
-`.speechrelay/state/` itself.
