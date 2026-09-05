@@ -1,0 +1,6 @@
+# Canonical contract JSON bytes are deliberately deterministic/minified and must not be rewritten by Prettier.
+contracts/v1/*.json
+
+# Generated Drizzle metadata is retained byte-for-byte; formatting it is outside this gate.
+drizzle/meta/_journal.json
+drizzle/meta/0006_snapshot.json
