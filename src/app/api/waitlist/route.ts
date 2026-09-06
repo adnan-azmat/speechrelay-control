@@ -1,21 +1,15 @@
 import { apiAccessWaitlist } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { error } from "@/lib/http";
-import { takeWaitlistRateLimit } from "@/lib/waitlist/rate-limit";
+import { clientAddress, takeRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SOURCE = "api_access_waitlist";
 
-function clientAddress(request: Request) {
-  return (
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
-  );
-}
-
 export async function POST(request: Request) {
-  const rate = takeWaitlistRateLimit(clientAddress(request));
+  const rate = await takeRateLimit("waitlist", clientAddress(request));
   if (!rate.allowed) {
     return Response.json(
       { error: { code: "rate_limited", message: "Too many requests" } },

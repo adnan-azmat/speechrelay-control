@@ -1,12 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { POST } from "@/app/api/playground/attempts/route";
 import { playgroundAttempts, sessions, users } from "@/db/schema";
-import { resetAttemptRateLimitForTests } from "@/lib/fleet/rate-limit";
 import { freshDb } from "./helpers/db";
-
-beforeEach(() => {
-  resetAttemptRateLimitForTests();
-});
 
 afterEach(() => {
   delete process.env.PLAYGROUND_ORIGIN;

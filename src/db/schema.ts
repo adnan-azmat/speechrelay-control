@@ -1,7 +1,9 @@
 import {
   bigint,
   boolean,
+  check,
   doublePrecision,
+  index,
   integer,
   pgTable,
   primaryKey,
@@ -104,6 +106,31 @@ export const apiAccessWaitlist = pgTable("api_access_waitlist", {
     .notNull()
     .defaultNow(),
 });
+export const rateLimitSalt = pgTable(
+  "rate_limit_salt",
+  {
+    id: integer("id").primaryKey(),
+    salt: text("salt").notNull(),
+  },
+  (t) => [check("rate_limit_salt_single_row", sql`${t.id} = 1`)],
+);
+export const rateLimitHits = pgTable(
+  "rate_limit_hits",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    bucket: text("bucket").notNull(),
+    clientHash: text("client_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("rate_limit_hits_lookup").on(t.bucket, t.clientHash, t.createdAt),
+    index("rate_limit_hits_created_at").on(t.createdAt),
+  ],
+);
 export const memberships = pgTable(
   "memberships",
   {

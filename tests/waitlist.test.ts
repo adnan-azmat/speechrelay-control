@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { apiAccessWaitlist } from "@/db/schema";
 import { POST } from "@/app/api/waitlist/route";
-import { resetWaitlistRateLimitForTests } from "@/lib/waitlist/rate-limit";
 import { freshDb } from "./helpers/db";
 
 function request(body: object, ip = "203.0.113.10") {
@@ -11,8 +10,6 @@ function request(body: object, ip = "203.0.113.10") {
     body: JSON.stringify(body),
   });
 }
-
-afterEach(() => resetWaitlistRateLimitForTests());
 
 describe("API access waitlist", () => {
   it("stores a valid signup, returns only a plain success shape, and never logs its email", async () => {

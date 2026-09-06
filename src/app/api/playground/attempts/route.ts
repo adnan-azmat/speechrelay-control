@@ -2,7 +2,7 @@ import { getDb } from "@/db/client";
 import { playgroundAttempts } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth/session";
 import { error } from "@/lib/http";
-import { takeAttemptRateLimit } from "@/lib/fleet/rate-limit";
+import { clientAddress, takeRateLimit } from "@/lib/rate-limit";
 import { getPlaygroundConfig, playgroundCorsHeaders } from "@/lib/playground";
 
 export const runtime = "nodejs";
@@ -17,12 +17,6 @@ function disabledOrForbidden(request: Request) {
     };
   }
   return { config };
-}
-
-function clientAddress(request: Request) {
-  return (
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
-  );
 }
 
 function corsHeaders(origin: string) {
@@ -72,7 +66,10 @@ export async function POST(request: Request) {
   }
   if ("failure" in access) return access.failure;
   const cors = corsHeaders(access.config.origin);
-  const rate = takeAttemptRateLimit(clientAddress(request));
+  const rate = await takeRateLimit(
+    "playground_attempts",
+    clientAddress(request),
+  );
   if (!rate.allowed) {
     return Response.json(
       { error: { code: "rate_limited", message: "Too many requests" } },
