@@ -41,7 +41,11 @@ export const EXCLUDED_DIR_SEGMENTS = new Set(
 );
 
 // Path prefixes (repo-relative, "/"-separated) excluded wholesale.
-export const EXCLUDED_PATH_PREFIXES = [".speechrelay/state/"];
+// `drizzle/` is drizzle-kit output, retained byte-for-byte: every migration and
+// snapshot it writes ends without a final newline, so gating it fails this
+// check on every generated migration. It already failed one (`05be555`).
+// `.prettierignore` excludes the same tree for the same reason.
+export const EXCLUDED_PATH_PREFIXES = [".speechrelay/state/", "drizzle/"];
 
 // Exact repo-relative file paths excluded wholesale (generated files).
 export const EXCLUDED_FILES = ["pnpm-lock.yaml"];

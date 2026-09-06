@@ -150,13 +150,13 @@ export async function POST(request: Request) {
       const unlimited = access.config.unlimitedAccounts.has(
         `${account.provider.toLowerCase()}:${account.providerAccountId}`,
       );
-      const consumed = await reconcileLedger(tx, account);
+      const totals = await reconcileLedger(tx, account, createdAt);
       if (unlimited) {
         record.quota_audio_seconds = null;
       } else {
         const remaining = remainingSeconds(
           access.config.lifetimeAudioSeconds,
-          consumed,
+          totals.charged,
         );
         if (remaining <= 0) return { kind: "lifetime_exhausted" };
         // Clamp to the remaining budget; without this a user close to the
@@ -196,11 +196,9 @@ export async function POST(request: Request) {
         providerAccountId: account.providerAccountId,
         quotaAudioSeconds: record.quota_audio_seconds,
         settledAudioSeconds: 0,
+        expiresAt,
+        state: "pending",
       });
-      // This callback cannot protect against a PostgreSQL COMMIT failure after
-      // put() succeeds. That rare failure can leave an authenticating store
-      // record without an api_keys row; reconciliation remains manual.
-      await (await getKeyStore()).put(record);
       return { kind: "issued" };
     });
     if (outcome.kind === "account_unverified") {
@@ -243,6 +241,13 @@ export async function POST(request: Request) {
         },
       );
     }
+    // A projection failure leaves this committed grant pending and charged.
+    // That costs one grant rather than handing out unaccounted usable audio.
+    await (await getKeyStore()).put(record);
+    await db
+      .update(playgroundGrants)
+      .set({ state: "active" })
+      .where(eq(playgroundGrants.keyId, issued.keyId));
   } catch {
     return Response.json(
       { error: { code: "projection_failed", message: "Unable to issue key" } },

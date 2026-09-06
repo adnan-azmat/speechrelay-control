@@ -27,6 +27,7 @@ const ACCOUNT: LedgerAccount = {
   provider: "google",
   providerAccountId: "g-123",
 };
+const NOW = new Date("2026-09-01T00:00:00.000Z");
 
 afterEach(() => {
   delete process.env.KEYSTORE_FILE_PATH;
@@ -339,12 +340,18 @@ describe("playground lifetime ledger", () => {
       settledAudioSeconds: 0,
     });
     await putRecord("k1", 100, 300);
-    expect(await reconcileLedger(db, ACCOUNT)).toBe(100);
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toMatchObject({
+      settled: 100,
+    });
     await putRecord("k1", 250, 300);
-    expect(await reconcileLedger(db, ACCOUNT)).toBe(250);
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toMatchObject({
+      settled: 250,
+    });
     // A lower observation must never reduce the settled value.
     await putRecord("k1", 200, 300);
-    expect(await reconcileLedger(db, ACCOUNT)).toBe(250);
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toMatchObject({
+      settled: 250,
+    });
     const grant = (await db.select().from(playgroundGrants))[0];
     expect(grant?.settledAudioSeconds).toBe(250);
   });
@@ -361,7 +368,9 @@ describe("playground lifetime ledger", () => {
     });
     await putRecord("fractional-key", 10.9945625, 300);
 
-    expect(await reconcileLedger(db, ACCOUNT)).toBe(10.9945625);
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toMatchObject({
+      settled: 10.9945625,
+    });
     const grant = (await db.select().from(playgroundGrants))[0];
     expect(grant?.settledAudioSeconds).toBe(10.9945625);
   });
@@ -378,11 +387,17 @@ describe("playground lifetime ledger", () => {
     });
 
     await putRecord("fractional-max-key", 10.9945625, 300);
-    expect(await reconcileLedger(db, ACCOUNT)).toBe(10.9945625);
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toMatchObject({
+      settled: 10.9945625,
+    });
     await putRecord("fractional-max-key", 32.789875, 300);
-    expect(await reconcileLedger(db, ACCOUNT)).toBe(32.789875);
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toMatchObject({
+      settled: 32.789875,
+    });
     await putRecord("fractional-max-key", 20.5, 300);
-    expect(await reconcileLedger(db, ACCOUNT)).toBe(32.789875);
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toMatchObject({
+      settled: 32.789875,
+    });
     const grant = (await db.select().from(playgroundGrants))[0];
     expect(grant?.settledAudioSeconds).toBe(32.789875);
   });
@@ -448,10 +463,137 @@ describe("playground lifetime ledger", () => {
       settledAudioSeconds: 0,
     });
     await putRecord("k-null", 250, null);
-    expect(await reconcileLedger(db, ACCOUNT)).toBe(250);
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toMatchObject({
+      settled: 250,
+    });
     expect(await db.select().from(playgroundLedger)).toEqual([
       expect.objectContaining({ consumedAudioSeconds: 250 }),
     ]);
+  });
+
+  it("charges outstanding grants against the lifetime allowance", async () => {
+    await seed();
+    await enableStore();
+    process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS = "600";
+    process.env.PLAYGROUND_AUDIO_SECONDS = "300";
+    process.env.PLAYGROUND_GRANTS_PER_DAY = "5";
+    expect((await POST(request()))!.status).toBe(201);
+    expect((await POST(request()))!.status).toBe(201);
+    const response = await POST(request());
+    expect(response!.status).toBe(403);
+    expect(await response!.json()).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({
+          code: "playground_lifetime_exhausted",
+        }),
+      }),
+    );
+  });
+
+  it("shrinks a reservation as its key is redeemed without double charging", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await db.insert(playgroundGrants).values({
+      keyId: "reserved-key",
+      provider: ACCOUNT.provider,
+      providerAccountId: ACCOUNT.providerAccountId,
+      quotaAudioSeconds: 300,
+      settledAudioSeconds: 0,
+      expiresAt: new Date("2026-09-02T00:00:00.000Z"),
+      state: "active",
+    });
+    await putRecord("reserved-key", 120, 300);
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toEqual({
+      settled: 120,
+      reserved: 180,
+      charged: 300,
+    });
+  });
+
+  it("releases an expired unredeemed reservation durably and idempotently", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await db.insert(playgroundGrants).values({
+      keyId: "expired-key",
+      provider: ACCOUNT.provider,
+      providerAccountId: ACCOUNT.providerAccountId,
+      quotaAudioSeconds: 300,
+      settledAudioSeconds: 0,
+      expiresAt: new Date("2026-08-31T00:00:00.000Z"),
+      state: "active",
+    });
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toEqual({
+      settled: 0,
+      reserved: 0,
+      charged: 0,
+    });
+    expect((await db.select().from(playgroundGrants))[0]?.state).toBe(
+      "settled",
+    );
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toEqual({
+      settled: 0,
+      reserved: 0,
+      charged: 0,
+    });
+  });
+
+  it("keeps settled usage monotonic after a key record disappears", async () => {
+    const { db } = await seed();
+    const path = await enableStore();
+    await db.insert(playgroundGrants).values({
+      keyId: "disappearing-key",
+      provider: ACCOUNT.provider,
+      providerAccountId: ACCOUNT.providerAccountId,
+      quotaAudioSeconds: 300,
+      settledAudioSeconds: 0,
+    });
+    await putRecord("disappearing-key", 200, 300);
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toMatchObject({
+      settled: 200,
+    });
+    process.env.KEYSTORE_FILE_PATH = `${path}.gone`;
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toMatchObject({
+      settled: 200,
+    });
+    expect(
+      (await db.select().from(playgroundLedger))[0]?.consumedAudioSeconds,
+    ).toBe(200);
+  });
+
+  it("treats a legacy null expiry as already past", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await db.insert(playgroundGrants).values({
+      keyId: "legacy-key",
+      provider: ACCOUNT.provider,
+      providerAccountId: ACCOUNT.providerAccountId,
+      quotaAudioSeconds: 300,
+      settledAudioSeconds: 0,
+      expiresAt: null,
+      state: "active",
+    });
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toMatchObject({
+      reserved: 0,
+    });
+  });
+
+  it("counts a pending grant as outstanding", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await db.insert(playgroundGrants).values({
+      keyId: "pending-key",
+      provider: ACCOUNT.provider,
+      providerAccountId: ACCOUNT.providerAccountId,
+      quotaAudioSeconds: 300,
+      settledAudioSeconds: 0,
+      expiresAt: new Date("2026-09-02T00:00:00.000Z"),
+      state: "pending",
+    });
+    expect(await reconcileLedger(db, ACCOUNT, NOW)).toEqual({
+      settled: 0,
+      reserved: 300,
+      charged: 300,
+    });
   });
 
   it("refuses a signed-in user with no OAuth account", async () => {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,12 +9,14 @@ import {
   apiKeys,
   memberships,
   organizations,
+  playgroundGrants,
   projects,
   sessions,
   users,
 } from "@/db/schema";
 import { freshDb } from "./helpers/db";
 import { getPlaygroundConfig } from "@/lib/playground";
+import * as keyStore from "@/lib/keystore";
 
 afterEach(() => {
   delete process.env.KEYSTORE_FILE_PATH;
@@ -134,7 +136,7 @@ describe("playground token route", () => {
 
   it("returns a distinct error for a user with no organization", async () => {
     await seed(false);
-    await enableStore();
+    const path = await enableStore();
     const response = await POST(request());
     expect(response!.status).toBe(403);
     expect(await response!.json()).toEqual(
@@ -195,6 +197,42 @@ describe("playground token route", () => {
     expect(response!.status).toBe(429);
     expect(response!.headers.get("retry-after")).toBe("86400");
     expect(await db.select().from(apiKeys)).toHaveLength(2);
+  });
+
+  it("keeps a failed key-store projection pending and charged", async () => {
+    const db = await seed();
+    await enableStore();
+    process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS = "300";
+    process.env.PLAYGROUND_AUDIO_SECONDS = "300";
+    process.env.PLAYGROUND_GRANTS_PER_DAY = "5";
+    const store = await keyStore.getKeyStore();
+    const put = vi.spyOn(keyStore, "getKeyStore").mockResolvedValue({
+      list: store.list.bind(store),
+      put: async () => {
+        throw new Error("projection failed");
+      },
+      revoke: store.revoke.bind(store),
+    } as Awaited<ReturnType<typeof keyStore.getKeyStore>>);
+
+    const failed = await POST(request());
+    expect(failed!.status).toBe(500);
+    expect(await failed!.json()).toEqual({
+      error: { code: "projection_failed", message: "Unable to issue key" },
+    });
+    expect((await db.select().from(playgroundGrants))[0]).toEqual(
+      expect.objectContaining({ state: "pending" }),
+    );
+
+    put.mockRestore();
+    const refused = await POST(request());
+    expect(refused!.status).toBe(403);
+    expect(await refused!.json()).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({
+          code: "playground_lifetime_exhausted",
+        }),
+      }),
+    );
   });
 
   it.each([undefined, ""])(

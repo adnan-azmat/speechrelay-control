@@ -205,6 +205,10 @@ export const playgroundLedger = pgTable(
 // One row per playground key ever issued, so consumption can be reconciled back
 // to the account that caused it after the key itself has expired. Also carries
 // no foreign key to users, for the same reason as the ledger.
+// State is pending, active, or settled; pending and active grants reserve their
+// unredeemed quota until expiry because pending is assumed usable. A NULL expiry
+// is already past, so legacy rows reserve nothing rather than retroactively
+// reducing availability.
 export const playgroundGrants = pgTable("playground_grants", {
   keyId: text("key_id").primaryKey(),
   provider: text("provider").notNull(),
@@ -216,4 +220,6 @@ export const playgroundGrants = pgTable("playground_grants", {
   settledAudioSeconds: doublePrecision("settled_audio_seconds")
     .notNull()
     .default(0),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  state: text("state").notNull().default("active"),
 });
