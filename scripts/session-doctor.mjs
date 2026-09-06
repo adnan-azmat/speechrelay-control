@@ -10,15 +10,24 @@
 // "unknown" or "stale" — never "ok". A clean bill of health is only possible
 // when every section was actually verified.
 //
-// The script never mutates the repository, never writes files, and never
+// The script is read-only by default. --write-evidence is the single opt-in
+// exception: it writes only a gitignored receipt for a clean tree. It never
 // touches the network. Exit codes: 0 = verified ok, 1 = not ok, 2 = usage.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
 const TOOL_TIMEOUT_MS = 20000;
+const CHECK_TIMEOUT_MS = 900000;
 const CENTRAL_QUEUE = "https://github.com/adnan-azmat/speechrelay/issues";
 const ENV_NAME_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 const GATING_SECTIONS = [
@@ -263,6 +272,58 @@ function collectEvidence(root, sha, manifest) {
   return result;
 }
 
+function writeEvidence(root) {
+  const isRepo =
+    git(root, ["rev-parse", "--is-inside-work-tree"])?.trim() === "true";
+  const sha = isRepo
+    ? (git(root, ["rev-parse", "HEAD"]) ?? "").trim() || null
+    : null;
+  if (!sha) {
+    process.stderr.write("cannot write check evidence: no checked-out SHA\n");
+    return null;
+  }
+  const porcelain = git(root, ["status", "--porcelain"]);
+  if (porcelain === null || porcelain.trim() !== "") {
+    process.stderr.write(
+      "cannot write check evidence: tree is dirty or unverifiable\n",
+    );
+    return null;
+  }
+  const problems = [];
+  const manifest = loadManifest(root, problems);
+  if (!manifest || problems.length > 0) {
+    process.stderr.write("cannot write check evidence: manifest is invalid\n");
+    return null;
+  }
+
+  const checks = {};
+  for (const [name, command] of Object.entries(manifest.checks)) {
+    const res = spawnSync(command, {
+      cwd: root,
+      encoding: "utf8",
+      shell: true,
+      timeout: CHECK_TIMEOUT_MS,
+    });
+    checks[name] =
+      res.error || res.status === null
+        ? "unknown"
+        : res.status === 0
+          ? "pass"
+          : "fail";
+  }
+  const evidenceDir = path.join(root, ".speechrelay", "state", "evidence");
+  mkdirSync(evidenceDir, { recursive: true });
+  const receipt = { schema: 1, sha, checks };
+  const target = path.join(evidenceDir, `${sha}.json`);
+  const temporary = path.join(
+    evidenceDir,
+    `.${sha}.${process.pid}.${Date.now()}.tmp`,
+  );
+  writeFileSync(temporary, `${JSON.stringify(receipt, null, 2)}\n`);
+  renameSync(temporary, target);
+  return Object.values(checks).every((status) => status === "pass") ? 0 : 1;
+}
+
 export function runDoctor(repoDir) {
   const root = path.resolve(repoDir);
   const sections = {};
@@ -445,10 +506,16 @@ function renderHuman(report) {
 }
 
 function parseArgs(argv) {
-  const opts = { json: false, repo: process.cwd(), help: false };
+  const opts = {
+    json: false,
+    repo: process.cwd(),
+    help: false,
+    writeEvidence: false,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--json") opts.json = true;
+    else if (arg === "--write-evidence") opts.writeEvidence = true;
     else if (arg === "--help" || arg === "-h") opts.help = true;
     else if (arg === "--repo") {
       opts.repo = argv[++i];
@@ -462,20 +529,25 @@ export function main(argv) {
   const opts = parseArgs(argv);
   if (opts.error) {
     process.stderr.write(
-      `${opts.error}\nusage: session-doctor.mjs [--json] [--repo <dir>]\n`,
+      `${opts.error}\nusage: session-doctor.mjs [--json] [--write-evidence] [--repo <dir>]\n`,
     );
     return 2;
   }
   if (opts.help) {
     process.stdout.write(
-      "usage: session-doctor.mjs [--json] [--repo <dir>]\nRead-only. Anything unverifiable reports unknown/stale, never ok.\n",
+      "usage: session-doctor.mjs [--json] [--write-evidence] [--repo <dir>]\nRead-only by default; --write-evidence writes a gitignored receipt only for a clean tree. Anything unverifiable reports unknown/stale, never ok.\n",
     );
     return 0;
+  }
+  let writeExitCode = 0;
+  if (opts.writeEvidence) {
+    writeExitCode = writeEvidence(path.resolve(opts.repo));
+    if (writeExitCode === null) return 1;
   }
   const report = runDoctor(opts.repo);
   if (opts.json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   else process.stdout.write(`${renderHuman(report)}\n`);
-  return report.exitCode;
+  return writeExitCode !== 0 ? writeExitCode : report.exitCode;
 }
 
 const invokedDirectly = process.argv[1] ? path.resolve(process.argv[1]) : null;

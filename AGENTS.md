@@ -62,7 +62,13 @@ Foundation gates added by Phase 1 (N02/N03):
 - Check evidence is recorded per SHA in `.speechrelay/state/evidence/<sha>.json`
   (schema 1: `sha`, `checks` all `"pass"`). The doctor only reports evidence
   that matches the checked-out SHA; anything else is stale. Evidence and
-  session state live under `.speechrelay/state/`, which is gitignored.
+  session state live under `.speechrelay/state/`, which is gitignored. The
+  opt-in producer is `node scripts/session-doctor.mjs --write-evidence`; it
+  refuses a dirty tree and writes gitignored, per-checkout local evidence only
+  — never shared state. In this repo, build needs its placeholder, so produce
+  a green receipt with
+  `DATABASE_URL=postgresql://replace-me node scripts/session-doctor.mjs --write-evidence`
+  (otherwise build records `fail`).
 
 ## Working model — required, not guidance
 
