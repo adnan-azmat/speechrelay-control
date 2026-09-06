@@ -3,4 +3,8 @@ contracts/v1/*.json
 
 # Generated Drizzle metadata is retained byte-for-byte; formatting it is outside this gate.
 drizzle/meta/_journal.json
-drizzle/meta/0006_snapshot.json
+drizzle/meta/*_snapshot.json
+
+# A local pytest artefact, not repository content. It does not exist in CI, so
+# leaving it in the gate makes a developer's format:check disagree with CI's.
+.pytest_cache/

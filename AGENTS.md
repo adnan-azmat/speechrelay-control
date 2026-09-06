@@ -35,6 +35,20 @@ issue forms, backlogs or trackers here; file and amend everything centrally.
 | `pnpm test`         | Vitest fast tier                               |
 | `pnpm build`        | production build                               |
 
+`pnpm build` needs `DATABASE_URL` to be set, and needs nothing else. Without
+it the NextAuth route's page data cannot be collected and the build fails with
+`Error: DATABASE_URL is required`. **No credential is involved**: the value is
+never connected to during a build, so a placeholder is enough, which is why CI
+passes exactly `postgresql://replace-me`. Measured 2026-09-06 on `main` at
+`ad54b7b` — the build succeeds with only that variable set and every `AUTH_*`
+variable absent, and fails with it removed.
+
+```bash
+DATABASE_URL=postgresql://replace-me pnpm build
+```
+
+Never satisfy a check by typing a real credential into a terminal.
+
 Foundation gates added by Phase 1 (N02/N03):
 
 - `node scripts/session-doctor.mjs` — read-only doctor. Anything it cannot
