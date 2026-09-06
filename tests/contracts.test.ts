@@ -43,6 +43,7 @@ function assertPlaygroundEntitlementPolicy(value: Record<string, unknown>) {
     allowed_modes: ["mt_asr"],
     audio_seconds_per_grant: 300,
     grants_per_day: 5,
+    issued_scopes: ["asr", "mode_mt", "speakers_2"],
     lifetime_audio_seconds: 3600,
     max_expected_speakers: 2,
     scope: "asr",
@@ -50,6 +51,31 @@ function assertPlaygroundEntitlementPolicy(value: Record<string, unknown>) {
     token_ttl_seconds: 600,
     unlimited_account_quota: null,
   });
+}
+
+function deriveIssuedScopes(value: Record<string, unknown>) {
+  const { allowed_modes, max_expected_speakers, scope, store_content } = value;
+  if (
+    !Array.isArray(allowed_modes) ||
+    !allowed_modes.every((mode) => typeof mode === "string") ||
+    typeof max_expected_speakers !== "number" ||
+    typeof scope !== "string" ||
+    typeof store_content !== "boolean"
+  ) {
+    throw new Error("invalid playground entitlement policy");
+  }
+
+  const modeScopes = allowed_modes.map((mode) => {
+    if (mode === "mt_asr") return "mode_mt";
+    if (mode === "ts_asr") return "mode_ts";
+    throw new Error(`unsupported playground mode: ${mode}`);
+  });
+  return [
+    scope,
+    ...modeScopes,
+    `speakers_${max_expected_speakers}`,
+    ...(store_content ? ["store_content"] : []),
+  ];
 }
 
 describe("pinned supplier contract", () => {
@@ -90,6 +116,16 @@ describe("pinned supplier contract", () => {
       ]),
     );
     assertPlaygroundEntitlementPolicy(policy);
+    const issuedScopes = policy.issued_scopes;
+    expect(issuedScopes).toEqual(deriveIssuedScopes(policy));
+    expect(
+      (issuedScopes as unknown[]).every(
+        (scope) => typeof scope === "string" && /^[a-z0-9_]+$/.test(scope),
+      ),
+    ).toBe(true);
+    expect(
+      deriveIssuedScopes({ ...policy, max_expected_speakers: 3 }),
+    ).not.toEqual(issuedScopes);
   });
 
   it("rejects missing token fields and entitlement drift in memory", () => {
@@ -100,6 +136,17 @@ describe("pinned supplier contract", () => {
       assertPlaygroundEntitlementPolicy({
         ...policy,
         max_expected_speakers: 3,
+      }),
+    ).toThrow();
+    const missingIssuedScopes = { ...policy };
+    delete missingIssuedScopes.issued_scopes;
+    expect(() =>
+      assertPlaygroundEntitlementPolicy(missingIssuedScopes),
+    ).toThrow();
+    expect(() =>
+      assertPlaygroundEntitlementPolicy({
+        ...policy,
+        issued_scopes: ["asr", "mode_mt", "speakers_4"],
       }),
     ).toThrow();
   });
