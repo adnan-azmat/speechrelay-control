@@ -1,0 +1,11 @@
+{
+  "revision": "2026-09-07.1",
+  "files": {
+    "README.md": "8e13d1cd87593a402200b79488a6af324e3e8ba43f025a0f61fd52574db8c19d",
+    "base.css": "9cb0cd3ae45ad4300e0f02d10b3b884ad640560d1702104d6c424bfed1cf6abe",
+    "site-chrome.module.css": "9209ffa2bca5cab6c21061ab34c584af793ba61344214f07f5976713217a4c96",
+    "site-chrome.tsx": "06c6062443bdd0675a9229e6ed521f4cbfcac9aeb2a64ff0c1adc0f064c0e41b",
+    "sites.ts": "303473765d34afae5e6f8d072b96003862ed6cef4b028f4e43dcfb4eecc061f6",
+    "tokens.css": "28e87837a7bc67675485c35b9be0e5c339d355606fbb93ce756e5d9424158c01"
+  }
+}

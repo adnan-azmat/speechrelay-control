@@ -31,7 +31,7 @@ export default async function DashboardPage({
   if (!keys) throw new Error("Project membership could not be verified");
 
   return (
-    <main>
+    <>
       <h1>Dashboard</h1>
       <nav aria-label="Organizations">
         <h2>Organization</h2>
@@ -65,6 +65,6 @@ export default async function DashboardPage({
       <KeysPanel projectId={project.id} keys={keys} />
       <HistoryPanel />
       <RetentionPanel projects={projects} />
-    </main>
+    </>
   );
 }

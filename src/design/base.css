@@ -1,0 +1,71 @@
+:root {
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+main {
+  width: min(100% - 2rem, var(--measure));
+  margin: 0 auto;
+  padding: var(--space-7) 0;
+}
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+}
+h1 {
+  font-size: var(--text-3xl);
+}
+h2 {
+  font-size: var(--text-2xl);
+}
+h3 {
+  font-size: var(--text-xl);
+}
+a {
+  color: var(--color-accent);
+}
+code,
+pre {
+  font-family: var(--font-mono);
+  background: var(--color-surface);
+  border-radius: var(--radius);
+}
+code {
+  padding: 0.1em 0.3em;
+}
+pre {
+  overflow-x: auto;
+  padding: var(--space-4);
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+th,
+td {
+  border: 1px solid var(--color-border);
+  padding: var(--space-2);
+  text-align: left;
+}
+ul,
+ol {
+  padding-left: var(--space-6);
+}
+img {
+  max-width: 100%;
+  height: auto;
+}
+:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 3px;
+}

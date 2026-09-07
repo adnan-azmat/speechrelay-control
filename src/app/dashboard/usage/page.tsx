@@ -20,7 +20,7 @@ export default async function UsagePage({
   const usage = await listUsageKeys(user, organization.id);
 
   return (
-    <main>
+    <>
       <Link href={`/dashboard?org=${encodeURIComponent(organization.id)}`}>
         Back to dashboard
       </Link>
@@ -36,6 +36,6 @@ export default async function UsagePage({
         ))}
       </nav>
       <UsageTable {...usage} />
-    </main>
+    </>
   );
 }

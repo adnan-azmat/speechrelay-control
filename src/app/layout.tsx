@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { SiteFooter, SiteHeader } from "@/design/site-chrome";
+import "@/design/tokens.css";
+import "@/design/base.css";
 
 export const metadata: Metadata = {
   title: "SpeechRelay Control",
@@ -12,8 +15,9 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        <header>SpeechRelay Control</header>
-        {children}
+        <SiteHeader current="app" />
+        <main id="main">{children}</main>
+        <SiteFooter />
       </body>
     </html>
   );

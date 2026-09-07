@@ -1,0 +1,66 @@
+.header {
+  border-bottom: 1px solid var(--color-border);
+}
+.headerInner,
+.footerInner {
+  width: min(100% - 2rem, 80rem);
+  margin: 0 auto;
+  padding: var(--space-4) 0;
+}
+.primary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+.wordmark {
+  color: var(--color-text);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  text-decoration: none;
+}
+.navList,
+.legalList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.secondary {
+  margin-top: var(--space-3);
+}
+.skip {
+  position: absolute;
+  left: var(--space-3);
+  top: -5rem;
+  z-index: 1;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  border-radius: var(--radius);
+}
+.skip:focus {
+  top: var(--space-3);
+}
+.footer {
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted);
+}
+.button,
+.buttonSecondary {
+  display: inline-block;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+  text-decoration: none;
+}
+.button {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+.buttonSecondary {
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+}
