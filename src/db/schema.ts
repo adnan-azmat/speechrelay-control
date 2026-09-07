@@ -160,8 +160,17 @@ export const projects = pgTable(
       .notNull()
       .defaultNow(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    contentRetentionSeconds: integer("content_retention_seconds")
+      .notNull()
+      .default(0),
   },
-  (t) => [unique().on(t.organizationId, t.slug)],
+  (t) => [
+    unique().on(t.organizationId, t.slug),
+    check(
+      "projects_content_retention_choice",
+      sql`${t.contentRetentionSeconds} in (0, 604800, 2592000, 7776000)`,
+    ),
+  ],
 );
 export const projectEntitlements = pgTable(
   "project_entitlements",
@@ -250,3 +259,85 @@ export const playgroundGrants = pgTable("playground_grants", {
   expiresAt: timestamp("expires_at", { withTimezone: true }),
   state: text("state").notNull().default("active"),
 });
+
+// Carries no foreign key to users for the same reason as playground_ledger:
+// deleting and recreating the user row must not silently reset a stored
+// preference about someone's own recordings. The 2592000 default is the decided
+// 30-day playground default. The check is a second, independent gate on the
+// fixed set, so a bug in application code cannot write a duration that nothing
+// published promises.
+export const playgroundSettings = pgTable(
+  "playground_settings",
+  {
+    provider: text("provider").notNull(),
+    providerAccountId: text("provider_account_id").notNull(),
+    retentionSeconds: integer("retention_seconds").notNull().default(2592000),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.provider, t.providerAccountId] }),
+    check(
+      "playground_settings_retention_choice",
+      sql`${t.retentionSeconds} in (0, 604800, 2592000, 7776000)`,
+    ),
+  ],
+);
+
+// key_id carries no foreign key because a session can be created by a playground
+// grant or by an API key. Those live in two different tables, and the record
+// must outlive the key either way.
+//
+// retention_seconds and expires_at are frozen at write time rather than derived
+// from the current setting. Shortening a setting later still expires old
+// sessions on their original schedule, and lengthening it never resurrects
+// content the user was already told had gone.
+//
+// 0 is deliberately not in this table's allowed set. "Off" means no row is
+// written at all, not a row with a zero window.
+//
+// deleted_at marks a user deletion request. The content columns are cleared at
+// the same time, but the row itself stays so billing usage records remain
+// reconcilable, which is what the published policy promises.
+export const storedSessions = pgTable(
+  "stored_sessions",
+  {
+    sessionId: text("session_id").primaryKey(),
+    surface: text("surface").notNull(),
+    keyId: text("key_id").notNull(),
+    provider: text("provider"),
+    providerAccountId: text("provider_account_id"),
+    projectId: uuid("project_id").references(() => projects.id, {
+      onDelete: "cascade",
+    }),
+    mode: text("mode").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
+    audioSeconds: doublePrecision("audio_seconds").notNull().default(0),
+    audioBlobPath: text("audio_blob_path"),
+    transcriptText: text("transcript_text"),
+    retentionSeconds: integer("retention_seconds").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...times,
+  },
+  (t) => [
+    index("stored_sessions_playground").on(
+      t.provider,
+      t.providerAccountId,
+      t.startedAt,
+    ),
+    index("stored_sessions_project").on(t.projectId, t.startedAt),
+    index("stored_sessions_expires_at").on(t.expiresAt),
+    check(
+      "stored_sessions_owner_shape",
+      sql`(${t.surface} = 'playground' and ${t.provider} is not null and ${t.providerAccountId} is not null and ${t.projectId} is null)
+          or (${t.surface} = 'api' and ${t.projectId} is not null and ${t.provider} is null and ${t.providerAccountId} is null)`,
+    ),
+    check(
+      "stored_sessions_retention_choice",
+      sql`${t.retentionSeconds} in (604800, 2592000, 7776000)`,
+    ),
+  ],
+);
