@@ -27,3 +27,11 @@ test-results/
 .vscode/
 __pycache__/
 *.pyc
+# Written by `vercel link`. .env.local carries the pulled-down project
+# environment, which includes the content-blob credential.
+.vercel
+.env
+.env.*
+# .env.example is tracked and documents the required names; the negation
+# matches speechrelay-play so the five front ends stay consistent.
+!.env.example
