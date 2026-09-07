@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { KeyTable, type DashboardKey } from "@/app/dashboard/key-table";
+import { RetentionPanel } from "@/app/dashboard/retention-panel";
 import { UsageTable, summarizeQuota } from "@/app/dashboard/usage-table";
 import type { UsageKey } from "@/lib/dashboard/usage";
 
@@ -174,5 +175,19 @@ describe("dashboard usage and quota", () => {
         },
       ]),
     ).toEqual({ consumed: 35, quota: 30, remaining: 0, overage: 5 });
+  });
+});
+
+describe("dashboard retention panel", () => {
+  it("states which way a retention change cuts, before any data loads", () => {
+    // The panel fetches on mount, so a static render is its pre-data state.
+    // The asymmetry is a promise to the user and must not depend on a request
+    // succeeding: someone lowering their setting is entitled to know it applies
+    // to what is already stored.
+    const html = renderToStaticMarkup(<RetentionPanel projects={[]} />);
+    expect(html).toContain(
+      "Lowering this applies to sessions already stored and raising it does not.",
+    );
+    expect(html).not.toMatch(/https?:\/\//);
   });
 });

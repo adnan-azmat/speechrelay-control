@@ -8,6 +8,8 @@ import {
 } from "@/lib/dashboard/data";
 import { KeysPanel } from "./keys-panel";
 import { KeyTable } from "./key-table";
+import { HistoryPanel } from "./history-panel";
+import { RetentionPanel } from "./retention-panel";
 
 export default async function DashboardPage({
   searchParams,
@@ -61,6 +63,8 @@ export default async function DashboardPage({
       </Link>
       <KeyTable keys={keys} />
       <KeysPanel projectId={project.id} keys={keys} />
+      <HistoryPanel />
+      <RetentionPanel projects={projects} />
     </main>
   );
 }
