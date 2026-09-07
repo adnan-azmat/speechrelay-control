@@ -7,6 +7,7 @@ import {
 } from "@/db/schema";
 import {
   isRetentionChoice,
+  effectiveExpiresAt,
   parseRetentionChoice,
   RETENTION_CHOICES,
 } from "@/lib/retention";
@@ -65,6 +66,17 @@ async function expectConstraint(
 }
 
 describe("retention choices", () => {
+  it("uses the earlier of the stored and current retention expiries", () => {
+    const startedAt = new Date("2026-01-01T00:00:00.000Z");
+    const storedExpiresAt = new Date("2026-01-31T00:00:00.000Z");
+    expect(effectiveExpiresAt(startedAt, storedExpiresAt, 7776000)).toEqual(
+      new Date("2026-01-31T00:00:00.000Z"),
+    );
+    expect(effectiveExpiresAt(startedAt, storedExpiresAt, 604800)).toEqual(
+      new Date("2026-01-08T00:00:00.000Z"),
+    );
+  });
+
   it.each(RETENTION_CHOICES)(
     "parses %i as a number and decimal string",
     (choice) => {

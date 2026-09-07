@@ -1,8 +1,20 @@
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { memberships, projects, storedSessions } from "@/db/schema";
+import {
+  memberships,
+  playgroundSettings,
+  projects,
+  storedSessions,
+} from "@/db/schema";
 import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
+import {
+  API_DEFAULT_RETENTION_SECONDS,
+  effectiveExpiresAt,
+  PLAYGROUND_DEFAULT_RETENTION_SECONDS,
+  RETENTION_OFF,
+  type RetentionSeconds,
+} from "@/lib/retention";
 
 const sessionFields = {
   session_id: storedSessions.sessionId,
@@ -18,7 +30,12 @@ const sessionFields = {
 
 const sessionDetailFields = {
   ...sessionFields,
-  transcript_text: storedSessions.transcriptText,
+  transcript_jsonl: storedSessions.transcriptJsonl,
+};
+
+const retentionFields = {
+  playground_retention_seconds: playgroundSettings.retentionSeconds,
+  project_retention_seconds: projects.contentRetentionSeconds,
 };
 
 async function ownershipPredicate(userId: string): Promise<SQL> {
@@ -56,58 +73,58 @@ async function ownershipPredicate(userId: string): Promise<SQL> {
 
 export async function listSessions(userId: string) {
   const db = getDb();
-  return db
-    .select(sessionFields)
+  const rows = await db
+    .select({ ...sessionFields, ...retentionFields })
     .from(storedSessions)
+    .leftJoin(
+      playgroundSettings,
+      and(
+        eq(storedSessions.provider, playgroundSettings.provider),
+        eq(
+          storedSessions.providerAccountId,
+          playgroundSettings.providerAccountId,
+        ),
+      ),
+    )
+    .leftJoin(projects, eq(storedSessions.projectId, projects.id))
     .where(
       and(isNull(storedSessions.deletedAt), await ownershipPredicate(userId)),
     )
-    .orderBy(desc(storedSessions.startedAt), asc(storedSessions.sessionId))
-    .limit(100);
+    .orderBy(desc(storedSessions.startedAt), asc(storedSessions.sessionId));
+  return rows
+    .filter(isSessionVisible)
+    .map(withoutRetentionFields)
+    .slice(0, 100);
 }
 
 export async function getSession(userId: string, sessionId: string) {
-  const db = getDb();
-  const rows = await db
-    .select(sessionDetailFields)
-    .from(storedSessions)
-    .where(
-      and(
-        eq(storedSessions.sessionId, sessionId),
-        isNull(storedSessions.deletedAt),
-        await ownershipPredicate(userId),
-      ),
-    )
-    .limit(1);
-  return rows[0] ?? null;
+  const session = await findSession(userId, sessionId);
+  return session ? withoutRetentionFields(session) : null;
 }
 
 export async function getSessionTranscript(userId: string, sessionId: string) {
-  const db = getDb();
-  const rows = await db
-    .select({
-      session_id: storedSessions.sessionId,
-      transcript_text: storedSessions.transcriptText,
-    })
-    .from(storedSessions)
-    .where(
-      and(
-        eq(storedSessions.sessionId, sessionId),
-        isNull(storedSessions.deletedAt),
-        await ownershipPredicate(userId),
-      ),
-    )
-    .limit(1);
-  return rows[0] ?? null;
+  const session = await findSession(userId, sessionId);
+  return session
+    ? {
+        session_id: session.session_id,
+        transcript_jsonl: session.transcript_jsonl,
+      }
+    : null;
 }
 
 export async function deleteSession(userId: string, sessionId: string) {
   const db = getDb();
+  const visible = await findSession(userId, sessionId, true);
+  if (!visible) return null;
   // Do not filter deletedAt: a second delete must not become an existence oracle.
   // Clearing audioBlobPath records deletion intent; this app cannot reach blob storage.
   const rows = await db
     .update(storedSessions)
-    .set({ deletedAt: new Date(), transcriptText: null, audioBlobPath: null })
+    .set({
+      deletedAt: sql`coalesce(${storedSessions.deletedAt}, ${new Date()})`,
+      transcriptJsonl: null,
+      audioBlobPath: null,
+    })
     .where(
       and(
         eq(storedSessions.sessionId, sessionId),
@@ -116,4 +133,72 @@ export async function deleteSession(userId: string, sessionId: string) {
     )
     .returning({ session_id: storedSessions.sessionId });
   return rows[0] ?? null;
+}
+
+type SessionWithRetention = {
+  started_at: Date;
+  expires_at: Date;
+  surface: string;
+  playground_retention_seconds: number | null;
+  project_retention_seconds: number | null;
+};
+
+function isSessionVisible(session: SessionWithRetention): boolean {
+  const currentRetentionSeconds =
+    session.surface === "playground"
+      ? (session.playground_retention_seconds ??
+        PLAYGROUND_DEFAULT_RETENTION_SECONDS)
+      : (session.project_retention_seconds ?? API_DEFAULT_RETENTION_SECONDS);
+  // Off is not "expires at started_at": a row whose started_at sits in the
+  // future -- clock skew between a worker and this app is enough -- would
+  // otherwise still be visible after the user asked us to keep nothing.
+  if (currentRetentionSeconds === RETENTION_OFF) return false;
+  return (
+    effectiveExpiresAt(
+      session.started_at,
+      session.expires_at,
+      currentRetentionSeconds as RetentionSeconds,
+    ) > new Date()
+  );
+}
+
+function withoutRetentionFields<T extends Record<string, unknown>>(session: T) {
+  const {
+    playground_retention_seconds: _playgroundRetentionSeconds,
+    project_retention_seconds: _projectRetentionSeconds,
+    ...result
+  } = session;
+  return result;
+}
+
+async function findSession(
+  userId: string,
+  sessionId: string,
+  includeDeleted = false,
+) {
+  const db = getDb();
+  const rows = await db
+    .select({ ...sessionDetailFields, ...retentionFields })
+    .from(storedSessions)
+    .leftJoin(
+      playgroundSettings,
+      and(
+        eq(storedSessions.provider, playgroundSettings.provider),
+        eq(
+          storedSessions.providerAccountId,
+          playgroundSettings.providerAccountId,
+        ),
+      ),
+    )
+    .leftJoin(projects, eq(storedSessions.projectId, projects.id))
+    .where(
+      and(
+        eq(storedSessions.sessionId, sessionId),
+        includeDeleted ? undefined : isNull(storedSessions.deletedAt),
+        await ownershipPredicate(userId),
+      ),
+    )
+    .limit(1);
+  const session = rows[0];
+  return session && isSessionVisible(session) ? session : null;
 }

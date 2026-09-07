@@ -1,0 +1,1 @@
+ALTER TABLE "stored_sessions" RENAME COLUMN "transcript_text" TO "transcript_jsonl";

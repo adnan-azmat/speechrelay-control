@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GET as list } from "@/app/api/sessions/route";
 import { DELETE, GET as getOne } from "@/app/api/sessions/[sessionId]/route";
 import { GET as download } from "@/app/api/sessions/[sessionId]/download/route";
@@ -7,6 +7,7 @@ import {
   accounts,
   memberships,
   organizations,
+  playgroundSettings,
   projects,
   sessions,
   storedSessions,
@@ -65,6 +66,7 @@ async function seed() {
         organizationId: organizationA.id,
         name: "Project A",
         slug: "project-a",
+        contentRetentionSeconds: 604800,
       },
       {
         organizationId: organizationB.id,
@@ -106,7 +108,11 @@ async function seed() {
       provider: "github",
       providerAccountId: "account-a",
       startedAt: new Date("2026-09-07T03:00:00.000Z"),
-      transcriptText: "A transcript",
+      transcriptJsonl: [
+        '{"event":"transcript.final","speaker":"Ada","text":"A transcript"}',
+        "not JSON",
+        '{"event":"transcript.final","speaker":"Ben","text":"Second line"}',
+      ].join("\n"),
       audioBlobPath: "audio/a-playground.wav",
     },
     {
@@ -115,7 +121,7 @@ async function seed() {
       surface: "api",
       projectId: projectA.id,
       startedAt: new Date("2026-09-07T02:00:00.000Z"),
-      transcriptText: null,
+      transcriptJsonl: null,
       audioBlobPath: "audio/a-project.wav",
     },
     {
@@ -125,7 +131,8 @@ async function seed() {
       provider: "github",
       providerAccountId: "account-b",
       startedAt: new Date("2026-09-07T04:00:00.000Z"),
-      transcriptText: "B transcript",
+      transcriptJsonl:
+        '{"event":"transcript.final","speaker":"Ben","text":"B transcript"}',
     },
     {
       ...common,
@@ -134,7 +141,8 @@ async function seed() {
       provider: "github",
       providerAccountId: "account-a",
       startedAt: new Date("2026-09-07T05:00:00.000Z"),
-      transcriptText: "Deleted transcript",
+      transcriptJsonl:
+        '{"event":"transcript.final","speaker":"Ada","text":"Deleted transcript"}',
       deletedAt: new Date("2026-09-07T06:00:00.000Z"),
     },
   ]);
@@ -243,7 +251,7 @@ describe("sessions routes", () => {
     }
   });
 
-  it("downloads transcripts and uses an empty file for a null transcript", async () => {
+  it("renders JSONL transcripts as text and downloads the raw JSONL on request", async () => {
     await seed();
     const transcript = await download(
       request("/api/sessions/a-playground/download", "token-a"),
@@ -255,7 +263,27 @@ describe("sessions routes", () => {
     expect(transcript.headers.get("content-disposition")).toBe(
       'attachment; filename="a-playground.txt"',
     );
-    expect(await transcript.text()).toBe("A transcript");
+    expect(await transcript.text()).toBe("Ada: A transcript\nBen: Second line");
+    const json = await download(
+      request("/api/sessions/a-playground/download?format=json", "token-a"),
+      params("a-playground"),
+    );
+    expect(json.headers.get("content-type")).toBe("application/x-ndjson");
+    expect(json.headers.get("content-disposition")).toBe(
+      'attachment; filename="a-playground.jsonl"',
+    );
+    expect(await json.text()).toBe(
+      [
+        '{"event":"transcript.final","speaker":"Ada","text":"A transcript"}',
+        "not JSON",
+        '{"event":"transcript.final","speaker":"Ben","text":"Second line"}',
+      ].join("\n"),
+    );
+    const invalid = await download(
+      request("/api/sessions/a-playground/download?format=xml", "token-a"),
+      params("a-playground"),
+    );
+    expect(invalid.status).toBe(400);
     const empty = await download(
       request("/api/sessions/a-project/download", "token-a"),
       params("a-project"),
@@ -281,7 +309,7 @@ describe("sessions routes", () => {
     )[0];
     expect(row).toMatchObject({
       sessionId: "a-playground",
-      transcriptText: null,
+      transcriptJsonl: null,
       audioBlobPath: null,
     });
     expect(row?.deletedAt).not.toBeNull();
@@ -308,6 +336,138 @@ describe("sessions routes", () => {
         )
       ).status,
     ).toBe(204);
+  });
+
+  it("hides existing sessions when a playground setting is lowered", async () => {
+    const { db } = await seed();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      await db.insert(playgroundSettings).values({
+        provider: "github",
+        providerAccountId: "account-a",
+        retentionSeconds: 7776000,
+      });
+      await db.insert(storedSessions).values({
+        sessionId: "shortened",
+        surface: "playground",
+        keyId: "worker-key",
+        provider: "github",
+        providerAccountId: "account-a",
+        mode: "transcribe",
+        startedAt: new Date("2026-07-09T00:00:00.000Z"),
+        endedAt: new Date("2026-07-09T00:01:00.000Z"),
+        audioSeconds: 60,
+        retentionSeconds: 7776000,
+        expiresAt: new Date("2026-10-07T00:00:00.000Z"),
+      });
+      await db
+        .update(playgroundSettings)
+        .set({ retentionSeconds: 604800 })
+        .where(eq(playgroundSettings.providerAccountId, "account-a"));
+      const history = await list(request("/api/sessions", "token-a"));
+      expect(
+        (
+          (await history.json()) as { sessions: Array<{ session_id: string }> }
+        ).sessions.map((session) => session.session_id),
+      ).not.toContain("shortened");
+      const hidden = await getOne(
+        request("/api/sessions/shortened", "token-a"),
+        params("shortened"),
+      );
+      const missing = await getOne(
+        request("/api/sessions/missing", "token-a"),
+        params("missing"),
+      );
+      expect(hidden.status).toBe(missing.status);
+      expect(await hidden.json()).toEqual(await missing.json());
+      expect(headers(hidden)).toEqual(headers(missing));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not resurrect expired sessions when a setting is raised", async () => {
+    const { db } = await seed();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      await db.insert(playgroundSettings).values({
+        provider: "github",
+        providerAccountId: "account-a",
+        retentionSeconds: 7776000,
+      });
+      await db.insert(storedSessions).values({
+        sessionId: "already-expired",
+        surface: "playground",
+        keyId: "worker-key",
+        provider: "github",
+        providerAccountId: "account-a",
+        mode: "transcribe",
+        startedAt: new Date("2026-08-01T00:00:00.000Z"),
+        endedAt: new Date("2026-08-01T00:01:00.000Z"),
+        audioSeconds: 60,
+        retentionSeconds: 604800,
+        expiresAt: new Date("2026-08-08T00:00:00.000Z"),
+      });
+      expect(
+        (
+          await getOne(
+            request("/api/sessions/already-expired", "token-a"),
+            params("already-expired"),
+          )
+        ).status,
+      ).toBe(404);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hides every playground session when retention is Off", async () => {
+    const { db } = await seed();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      await db.insert(playgroundSettings).values({
+        provider: "github",
+        providerAccountId: "account-a",
+        retentionSeconds: 0,
+      });
+      const response = await list(request("/api/sessions", "token-a"));
+      expect(
+        (
+          (await response.json()) as { sessions: Array<{ session_id: string }> }
+        ).sessions.map((session) => session.session_id),
+      ).toEqual(["a-project"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("preserves the first deletion timestamp", async () => {
+    const { db } = await seed();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-09-07T07:00:00.000Z"));
+      await DELETE(
+        request("/api/sessions/a-playground", "token-a"),
+        params("a-playground"),
+      );
+      vi.setSystemTime(new Date("2026-09-07T08:00:00.000Z"));
+      await DELETE(
+        request("/api/sessions/a-playground", "token-a"),
+        params("a-playground"),
+      );
+      const row = (
+        await db
+          .select({ deletedAt: storedSessions.deletedAt })
+          .from(storedSessions)
+          .where(eq(storedSessions.sessionId, "a-playground"))
+      )[0];
+      expect(row?.deletedAt).toEqual(new Date("2026-09-07T07:00:00.000Z"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("allows project members and refuses non-members", async () => {

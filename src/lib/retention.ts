@@ -21,6 +21,19 @@ export const PLAYGROUND_DEFAULT_RETENTION_SECONDS: RetentionSeconds =
 export const API_DEFAULT_RETENTION_SECONDS: RetentionSeconds = RETENTION_OFF;
 export const MAX_RETENTION_SECONDS: RetentionSeconds = RETENTION_90_DAYS;
 
+export function effectiveExpiresAt(
+  startedAt: Date,
+  storedExpiresAt: Date,
+  currentRetentionSeconds: RetentionSeconds,
+): Date {
+  const currentExpiresAt = new Date(
+    startedAt.getTime() + currentRetentionSeconds * 1000,
+  );
+  return currentExpiresAt < storedExpiresAt
+    ? currentExpiresAt
+    : storedExpiresAt;
+}
+
 export function isRetentionChoice(value: unknown): value is RetentionSeconds {
   return (
     typeof value === "number" &&

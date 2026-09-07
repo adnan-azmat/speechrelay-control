@@ -289,10 +289,10 @@ export const playgroundSettings = pgTable(
 // grant or by an API key. Those live in two different tables, and the record
 // must outlive the key either way.
 //
-// retention_seconds and expires_at are frozen at write time rather than derived
-// from the current setting. Shortening a setting later still expires old
-// sessions on their original schedule, and lengthening it never resurrects
-// content the user was already told had gone.
+// retention_seconds and expires_at preserve the original promise, while the
+// current setting can shorten it: lowering means keep less data and applies to
+// existing sessions. Raising never extends content beyond the shorter lifetime
+// a user was already told it had.
 //
 // 0 is deliberately not in this table's allowed set. "Off" means no row is
 // written at all, not a row with a zero window.
@@ -316,7 +316,9 @@ export const storedSessions = pgTable(
     endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
     audioSeconds: doublePrecision("audio_seconds").notNull().default(0),
     audioBlobPath: text("audio_blob_path"),
-    transcriptText: text("transcript_text"),
+    // JSONL keeps speaker diarization intact; flattening it at write time would
+    // discard the product's multi-talker differentiator with no way to recover it.
+    transcriptJsonl: text("transcript_jsonl"),
     retentionSeconds: integer("retention_seconds").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
