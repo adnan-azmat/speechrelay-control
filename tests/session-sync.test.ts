@@ -1,0 +1,300 @@
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import { GET as list } from "@/app/api/sessions/route";
+import type {
+  ContentBlobClient,
+  SessionBlobDirectory,
+} from "@/lib/content-blob";
+import { deleteSession } from "@/lib/sessions";
+import { syncSessionsForUser } from "@/lib/session-sync";
+import {
+  accounts,
+  memberships,
+  organizations,
+  playgroundGrants,
+  projects,
+  sessions,
+  storedSessions,
+  users,
+} from "@/db/schema";
+import { freshDb } from "./helpers/db";
+
+const contentNames = [
+  "AZURE_CONTENT_ACCOUNT",
+  "AZURE_CONTENT_CONTAINER",
+  "AZURE_CONTENT_CLIENT_ID",
+  "AZURE_CONTENT_CLIENT_SECRET",
+  "AZURE_CONTENT_TENANT_ID",
+  "AZURE_CONTENT_PREFIX",
+];
+
+class FakeContentBlobClient implements ContentBlobClient {
+  readonly prefixes: string[] = [];
+  constructor(
+    private readonly directories = new Map<string, SessionBlobDirectory[]>(),
+    private readonly texts = new Map<string, string | null>(),
+  ) {}
+
+  async listSessionDirectories(prefix: string) {
+    this.prefixes.push(prefix);
+    return this.directories.get(prefix) ?? [];
+  }
+
+  readonly reads: string[] = [];
+
+  async readText(blobName: string) {
+    this.reads.push(blobName);
+    return this.texts.get(blobName) ?? null;
+  }
+}
+
+function request() {
+  return new Request("https://control.example/api/sessions", {
+    headers: { cookie: "authjs.session-token=token-a" },
+  });
+}
+
+function manifest(overrides: Record<string, unknown> = {}) {
+  return JSON.stringify({
+    schema: 1,
+    session_id: "session-1",
+    request_id: "request-1",
+    project_id: null,
+    key_id: "key-a",
+    principal_kind: "playground",
+    mode: "transcribe",
+    sample_rate: 16000,
+    retention_seconds: 604800,
+    audio_bytes: 1,
+    transcript_lines: 1,
+    audio_seconds: 12.5,
+    started_utc: "2026-09-07T00:00:00.000Z",
+    ended_utc: "2026-09-07T00:00:12.500Z",
+    reason: "complete",
+    ...overrides,
+  });
+}
+
+function clientFor(
+  prefix: string,
+  sessionId: string,
+  manifestText: string | null = manifest(),
+) {
+  const directory = `${prefix}${sessionId}/`;
+  return new FakeContentBlobClient(
+    new Map([[prefix, [{ sessionId, blobPrefix: directory }]]]),
+    new Map([
+      [`${directory}manifest.json`, manifestText],
+      [`${directory}transcript.jsonl`, '{"text":"hello"}'],
+    ]),
+  );
+}
+
+async function seed() {
+  const { db } = await freshDb();
+  await db.insert(users).values({ id: "user-a", email: "a@example.test" });
+  await db.insert(accounts).values({
+    userId: "user-a",
+    type: "oauth",
+    provider: "github",
+    providerAccountId: "account-a",
+  });
+  await db.insert(sessions).values({
+    sessionToken: "token-a",
+    userId: "user-a",
+    expires: new Date("2030-01-01T00:00:00.000Z"),
+  });
+  await db.insert(playgroundGrants).values({
+    keyId: "key-a",
+    provider: "github",
+    providerAccountId: "account-a",
+    grantedAt: new Date(),
+  });
+  const [organization] = await db
+    .insert(organizations)
+    .values({ name: "Organization", slug: "organization" })
+    .returning();
+  if (!organization) throw new Error("seed organization");
+  const [project] = await db
+    .insert(projects)
+    .values({
+      name: "Project",
+      slug: "project",
+      organizationId: organization.id,
+    })
+    .returning();
+  if (!project) throw new Error("seed project");
+  await db.insert(memberships).values({
+    organizationId: organization.id,
+    userId: "user-a",
+    role: "member",
+  });
+  return { db, project };
+}
+
+beforeEach(() => {
+  for (const name of contentNames) delete process.env[name];
+});
+
+describe("session content sync", () => {
+  it("materialises a playground session and it appears in GET /api/sessions", async () => {
+    const { db } = await seed();
+    const prefix = "content/v1/7d/key-a/";
+    await syncSessionsForUser("user-a", clientFor(prefix, "session-1"));
+    const [row] = await db.select().from(storedSessions);
+    expect(row).toMatchObject({
+      sessionId: "session-1",
+      surface: "playground",
+      startedAt: new Date("2026-09-07T00:00:00.000Z"),
+      audioSeconds: 12.5,
+      retentionSeconds: 604800,
+      expiresAt: new Date("2026-09-14T00:00:00.000Z"),
+      transcriptJsonl: '{"text":"hello"}',
+    });
+    const body = (await (await list(request())).json()) as {
+      sessions: Array<{ session_id: string }>;
+    };
+    expect(body.sessions.map((session) => session.session_id)).toEqual([
+      "session-1",
+    ]);
+  });
+
+  it("materialises an API session for a member project", async () => {
+    const { db, project } = await seed();
+    const prefix = `content/v1/30d/${project.id}/`;
+    await syncSessionsForUser(
+      "user-a",
+      clientFor(
+        prefix,
+        "api-session",
+        manifest({
+          session_id: "api-session",
+          project_id: project.id,
+          key_id: "api-key",
+          principal_kind: "api",
+        }),
+      ),
+    );
+    const [row] = await db.select().from(storedSessions);
+    expect(row).toMatchObject({
+      surface: "api",
+      projectId: project.id,
+      provider: null,
+      providerAccountId: null,
+    });
+  });
+
+  it("never fetches another account's key prefix", async () => {
+    const { db, project } = await seed();
+    // Seed the other account for real. Asserting that an id nobody ever
+    // granted is absent would pass even if the sync listed the whole
+    // container, so key-b has to exist in the database to be excluded from.
+    await db.insert(users).values({ id: "user-b", email: "b@example.test" });
+    await db.insert(accounts).values({
+      userId: "user-b",
+      type: "oauth",
+      provider: "github",
+      providerAccountId: "account-b",
+    });
+    await db.insert(playgroundGrants).values({
+      keyId: "key-b",
+      provider: "github",
+      providerAccountId: "account-b",
+      grantedAt: new Date(),
+    });
+
+    const client = new FakeContentBlobClient();
+    await syncSessionsForUser("user-a", client);
+
+    // Exact, not containment: the whole point is that nothing else was asked
+    // for, and a containment check cannot say that.
+    expect([...client.prefixes].sort()).toEqual(
+      [
+        "content/v1/7d/key-a/",
+        "content/v1/30d/key-a/",
+        "content/v1/90d/key-a/",
+        `content/v1/7d/${project.id}/`,
+        `content/v1/30d/${project.id}/`,
+        `content/v1/90d/${project.id}/`,
+      ].sort(),
+    );
+  });
+
+  it("does not resurrect a deleted session on re-sync", async () => {
+    const { db } = await seed();
+    const client = clientFor("content/v1/7d/key-a/", "session-1");
+    await syncSessionsForUser("user-a", client);
+    await deleteSession("user-a", "session-1");
+    await syncSessionsForUser("user-a", client);
+    const [row] = await db
+      .select()
+      .from(storedSessions)
+      .where(eq(storedSessions.sessionId, "session-1"));
+    expect(row?.deletedAt).not.toBeNull();
+    expect(row?.transcriptJsonl).toBeNull();
+  });
+
+  it("inserts one row when syncing the same blobs twice", async () => {
+    const { db } = await seed();
+    const client = clientFor("content/v1/7d/key-a/", "session-1");
+    await syncSessionsForUser("user-a", client);
+    await syncSessionsForUser("user-a", client);
+    expect(await db.select().from(storedSessions)).toHaveLength(1);
+  });
+
+  it("does not re-read the blobs of a session it already has", async () => {
+    await seed();
+    const client = clientFor("content/v1/7d/key-a/", "session-1");
+    await syncSessionsForUser("user-a", client);
+    const readsAfterFirstSync = client.reads.length;
+    expect(readsAfterFirstSync).toBeGreaterThan(0);
+
+    await syncSessionsForUser("user-a", client);
+
+    // Listing runs again -- that is how a new session is noticed -- but a
+    // session already in the table must cost no blob reads at all, or every
+    // page load re-downloads the whole history.
+    expect(client.reads.length).toBe(readsAfterFirstSync);
+  });
+
+  it("keeps GET /api/sessions available when a blob client throws", async () => {
+    const { db } = await seed();
+    await db.insert(storedSessions).values({
+      sessionId: "existing",
+      surface: "playground",
+      keyId: "key-a",
+      provider: "github",
+      providerAccountId: "account-a",
+      mode: "transcribe",
+      startedAt: new Date("2026-09-07T00:00:00.000Z"),
+      endedAt: new Date("2026-09-07T00:00:01.000Z"),
+      retentionSeconds: 604800,
+      expiresAt: new Date("2026-09-14T00:00:00.000Z"),
+    });
+    await syncSessionsForUser("user-a", {
+      listSessionDirectories: async () => {
+        throw new Error("Azure unavailable");
+      },
+      readText: async () => null,
+    });
+    const response = await list(request());
+    expect(response.status).toBe(200);
+    expect((await response.json()).sessions).toHaveLength(1);
+  });
+
+  it("is a no-op without content configuration and GET behaves as before", async () => {
+    const { db } = await seed();
+    expect(await syncSessionsForUser("user-a")).toEqual({ inserted: 0 });
+    expect(await db.select().from(storedSessions)).toHaveLength(0);
+    expect((await list(request())).status).toBe(200);
+  });
+
+  it("skips a directory whose manifest has not appeared", async () => {
+    const { db } = await seed();
+    await syncSessionsForUser(
+      "user-a",
+      clientFor("content/v1/7d/key-a/", "session-1", null),
+    );
+    expect(await db.select().from(storedSessions)).toHaveLength(0);
+  });
+});
