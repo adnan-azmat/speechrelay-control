@@ -1,0 +1,332 @@
+import { eq } from "drizzle-orm";
+import { describe, expect, it } from "vitest";
+import { GET as list } from "@/app/api/sessions/route";
+import { DELETE, GET as getOne } from "@/app/api/sessions/[sessionId]/route";
+import { GET as download } from "@/app/api/sessions/[sessionId]/download/route";
+import {
+  accounts,
+  memberships,
+  organizations,
+  projects,
+  sessions,
+  storedSessions,
+  users,
+} from "@/db/schema";
+import { freshDb } from "./helpers/db";
+
+const params = (sessionId: string) => ({
+  params: Promise.resolve({ sessionId }),
+});
+
+function request(path: string, token?: string) {
+  return new Request(`https://control.example${path}`, {
+    headers: token ? { cookie: `authjs.session-token=${token}` } : {},
+  });
+}
+
+function headers(response: Response) {
+  return [...response.headers.entries()].sort(([left], [right]) =>
+    left.localeCompare(right),
+  );
+}
+
+async function seed() {
+  const { db } = await freshDb();
+  await db.insert(users).values([
+    { id: "user-a", email: "a@example.test" },
+    { id: "user-b", email: "b@example.test" },
+  ]);
+  await db.insert(accounts).values([
+    {
+      userId: "user-a",
+      type: "oauth",
+      provider: "github",
+      providerAccountId: "account-a",
+    },
+    {
+      userId: "user-b",
+      type: "oauth",
+      provider: "github",
+      providerAccountId: "account-b",
+    },
+  ]);
+  const [organizationA, organizationB] = await db
+    .insert(organizations)
+    .values([
+      { name: "Organization A", slug: "organization-a" },
+      { name: "Organization B", slug: "organization-b" },
+    ])
+    .returning();
+  if (!organizationA || !organizationB) throw new Error("seed organizations");
+  const [projectA, projectB] = await db
+    .insert(projects)
+    .values([
+      {
+        organizationId: organizationA.id,
+        name: "Project A",
+        slug: "project-a",
+      },
+      {
+        organizationId: organizationB.id,
+        name: "Project B",
+        slug: "project-b",
+      },
+    ])
+    .returning();
+  if (!projectA || !projectB) throw new Error("seed projects");
+  await db.insert(memberships).values([
+    { organizationId: organizationA.id, userId: "user-a", role: "member" },
+    { organizationId: organizationB.id, userId: "user-b", role: "member" },
+  ]);
+  await db.insert(sessions).values([
+    {
+      sessionToken: "token-a",
+      userId: "user-a",
+      expires: new Date("2030-01-01T00:00:00.000Z"),
+    },
+    {
+      sessionToken: "token-b",
+      userId: "user-b",
+      expires: new Date("2030-01-01T00:00:00.000Z"),
+    },
+  ]);
+  const common = {
+    keyId: "worker-key",
+    mode: "transcribe",
+    endedAt: new Date("2026-09-07T00:01:00.000Z"),
+    audioSeconds: 60,
+    retentionSeconds: 604800,
+    expiresAt: new Date("2026-09-14T00:00:00.000Z"),
+  };
+  await db.insert(storedSessions).values([
+    {
+      ...common,
+      sessionId: "a-playground",
+      surface: "playground",
+      provider: "github",
+      providerAccountId: "account-a",
+      startedAt: new Date("2026-09-07T03:00:00.000Z"),
+      transcriptText: "A transcript",
+      audioBlobPath: "audio/a-playground.wav",
+    },
+    {
+      ...common,
+      sessionId: "a-project",
+      surface: "api",
+      projectId: projectA.id,
+      startedAt: new Date("2026-09-07T02:00:00.000Z"),
+      transcriptText: null,
+      audioBlobPath: "audio/a-project.wav",
+    },
+    {
+      ...common,
+      sessionId: "b-playground",
+      surface: "playground",
+      provider: "github",
+      providerAccountId: "account-b",
+      startedAt: new Date("2026-09-07T04:00:00.000Z"),
+      transcriptText: "B transcript",
+    },
+    {
+      ...common,
+      sessionId: "a-deleted",
+      surface: "playground",
+      provider: "github",
+      providerAccountId: "account-a",
+      startedAt: new Date("2026-09-07T05:00:00.000Z"),
+      transcriptText: "Deleted transcript",
+      deletedAt: new Date("2026-09-07T06:00:00.000Z"),
+    },
+  ]);
+  return { db, projectA };
+}
+
+describe("sessions routes", () => {
+  it("requires sign-in for every route", async () => {
+    await seed();
+    expect((await list(request("/api/sessions"))).status).toBe(401);
+    expect(
+      (
+        await getOne(
+          request("/api/sessions/a-playground"),
+          params("a-playground"),
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await download(
+          request("/api/sessions/a-playground/download"),
+          params("a-playground"),
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await DELETE(
+          request("/api/sessions/a-playground"),
+          params("a-playground"),
+        )
+      ).status,
+    ).toBe(401);
+  });
+
+  it("lists only live sessions owned by the caller with safe fields", async () => {
+    await seed();
+    const response = await list(request("/api/sessions", "token-a"));
+    const body = (await response.json()) as {
+      sessions: Array<Record<string, unknown>>;
+    };
+    expect(body.sessions.map((session) => session.session_id)).toEqual([
+      "a-playground",
+      "a-project",
+    ]);
+    expect(Object.keys(body.sessions[0] ?? {}).sort()).toEqual([
+      "audio_seconds",
+      "ended_at",
+      "expires_at",
+      "mode",
+      "project_id",
+      "retention_seconds",
+      "session_id",
+      "started_at",
+      "surface",
+    ]);
+  });
+
+  it("makes another user's and an unknown session indistinguishable", async () => {
+    await seed();
+    const cases: Array<[() => Promise<Response>, () => Promise<Response>]> = [
+      [
+        () =>
+          getOne(
+            request("/api/sessions/a-playground", "token-b"),
+            params("a-playground"),
+          ),
+        () =>
+          getOne(
+            request("/api/sessions/missing", "token-b"),
+            params("missing"),
+          ),
+      ],
+      [
+        () =>
+          download(
+            request("/api/sessions/a-playground/download", "token-b"),
+            params("a-playground"),
+          ),
+        () =>
+          download(
+            request("/api/sessions/missing/download", "token-b"),
+            params("missing"),
+          ),
+      ],
+      [
+        () =>
+          DELETE(
+            request("/api/sessions/a-playground", "token-b"),
+            params("a-playground"),
+          ),
+        () =>
+          DELETE(
+            request("/api/sessions/missing", "token-b"),
+            params("missing"),
+          ),
+      ],
+    ];
+    for (const [owned, missing] of cases) {
+      const ownedResponse = await owned();
+      const missingResponse = await missing();
+      expect(ownedResponse.status).toBe(missingResponse.status);
+      expect(await ownedResponse.json()).toEqual(await missingResponse.json());
+      expect(headers(ownedResponse)).toEqual(headers(missingResponse));
+    }
+  });
+
+  it("downloads transcripts and uses an empty file for a null transcript", async () => {
+    await seed();
+    const transcript = await download(
+      request("/api/sessions/a-playground/download", "token-a"),
+      params("a-playground"),
+    );
+    expect(transcript.headers.get("content-type")).toBe(
+      "text/plain; charset=utf-8",
+    );
+    expect(transcript.headers.get("content-disposition")).toBe(
+      'attachment; filename="a-playground.txt"',
+    );
+    expect(await transcript.text()).toBe("A transcript");
+    const empty = await download(
+      request("/api/sessions/a-project/download", "token-a"),
+      params("a-project"),
+    );
+    expect(await empty.text()).toBe("");
+  });
+
+  it("soft-deletes content while retaining an idempotent billing record", async () => {
+    const { db } = await seed();
+    expect(
+      (
+        await DELETE(
+          request("/api/sessions/a-playground", "token-a"),
+          params("a-playground"),
+        )
+      ).status,
+    ).toBe(204);
+    const row = (
+      await db
+        .select()
+        .from(storedSessions)
+        .where(eq(storedSessions.sessionId, "a-playground"))
+    )[0];
+    expect(row).toMatchObject({
+      sessionId: "a-playground",
+      transcriptText: null,
+      audioBlobPath: null,
+    });
+    expect(row?.deletedAt).not.toBeNull();
+    const history = await list(request("/api/sessions", "token-a"));
+    expect(history.status).toBe(200);
+    expect(
+      (
+        (await history.json()) as { sessions: Array<{ session_id: string }> }
+      ).sessions.map((session) => session.session_id),
+    ).toEqual(["a-project"]);
+    expect(
+      (
+        await getOne(
+          request("/api/sessions/a-playground", "token-a"),
+          params("a-playground"),
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await DELETE(
+          request("/api/sessions/a-playground", "token-a"),
+          params("a-playground"),
+        )
+      ).status,
+    ).toBe(204);
+  });
+
+  it("allows project members and refuses non-members", async () => {
+    const { projectA } = await seed();
+    const member = await getOne(
+      request("/api/sessions/a-project", "token-a"),
+      params("a-project"),
+    );
+    expect(member.status).toBe(200);
+    expect((await member.json()) as { project_id: string }).toMatchObject({
+      project_id: projectA.id,
+    });
+    const nonMember = await getOne(
+      request("/api/sessions/a-project", "token-b"),
+      params("a-project"),
+    );
+    expect(nonMember.status).toBe(404);
+    expect(await nonMember.json()).toEqual({
+      error: { code: "not_found", message: "Session not found" },
+    });
+  });
+});
