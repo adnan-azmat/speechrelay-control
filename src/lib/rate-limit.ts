@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, count, eq, lte, min, sql } from "drizzle-orm";
+import { and, count, eq, gte, lte, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { rateLimitHits, rateLimitSalt } from "@/db/schema";
 
@@ -25,16 +25,25 @@ async function getSalt() {
   return cachedSalt;
 }
 
-export function clientAddress(request: Request): string {
+export function clientAddress(request: Request): string | null {
   return (
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip")?.trim() ||
+    null
   );
 }
 
 export async function takeRateLimit(
   bucket: RateLimitBucket,
-  address: string,
+  address: string | null,
 ): Promise<RateLimitResult> {
+  if (!address) {
+    // Vercel always supplies an address header; without one, this is a host or
+    // configuration failure, and an unauthenticated write has no safe fallback gate.
+    console.error("rate_limit.client_address_missing");
+    return { allowed: false, retryAfterSeconds: WINDOW_SECONDS };
+  }
+
   const salt = await getSalt();
   // Bucketing the hash prevents this table from correlating one caller across features.
   const clientHash = createHash("sha256")
@@ -47,24 +56,44 @@ export async function takeRateLimit(
     // identifying-adjacent rows remain past the one-hour retention promise.
     await tx
       .delete(rateLimitHits)
-      .where(lte(rateLimitHits.createdAt, sql`now() - interval '1 hour'`));
+      .where(
+        lte(
+          rateLimitHits.createdAt,
+          sql`now() - ${WINDOW_SECONDS} * interval '1 second'`,
+        ),
+      );
     const [current] = await tx
-      .select({ count: count(), oldest: min(rateLimitHits.createdAt) })
+      .select({
+        count: count(),
+        oldestAgeSeconds: sql<
+          number | null
+        >`extract(epoch from now() - min(${rateLimitHits.createdAt}))`,
+      })
       .from(rateLimitHits)
       .where(
         and(
           eq(rateLimitHits.bucket, bucket),
           eq(rateLimitHits.clientHash, clientHash),
+          // Deliberately redundant with retention so the window survives moving the delete.
+          gte(
+            rateLimitHits.createdAt,
+            sql`now() - ${WINDOW_SECONDS} * interval '1 second'`,
+          ),
         ),
       );
     if (!current) throw new Error("rate limit count query returned no row");
     const hitCount = Number(current.count);
 
     if (hitCount >= limits[bucket]) {
-      const ageSeconds = (Date.now() - current.oldest!.getTime()) / 1000;
+      if (current.oldestAgeSeconds === null) {
+        throw new Error("rate limit count query has no oldest hit");
+      }
       return {
         allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil(WINDOW_SECONDS - ageSeconds)),
+        retryAfterSeconds: Math.max(
+          1,
+          Math.ceil(WINDOW_SECONDS - Number(current.oldestAgeSeconds)),
+        ),
       };
     }
 

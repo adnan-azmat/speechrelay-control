@@ -12,7 +12,14 @@ function request(body: BodyInit, init: RequestInit = {}) {
     method: "POST",
     body,
     ...init,
-    headers: { "content-type": "application/json", ...(init.headers ?? {}) },
+    // Every real request to this route arrives through Vercel with a
+    // forwarded address. The limiter now refuses a request that has none, so
+    // a header-less fixture would be testing a state production cannot reach.
+    headers: {
+      "content-type": "application/json",
+      "x-forwarded-for": "203.0.113.7",
+      ...(init.headers ?? {}),
+    },
   });
 }
 
