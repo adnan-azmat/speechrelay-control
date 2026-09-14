@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as list } from "@/app/api/sessions/route";
 import type {
   ContentBlobClient,
@@ -138,25 +138,34 @@ beforeEach(() => {
 
 describe("session content sync", () => {
   it("materialises a playground session and it appears in GET /api/sessions", async () => {
-    const { db } = await seed();
-    const prefix = "content/v1/7d/key-a/";
-    await syncSessionsForUser("user-a", clientFor(prefix, "session-1"));
-    const [row] = await db.select().from(storedSessions);
-    expect(row).toMatchObject({
-      sessionId: "session-1",
-      surface: "playground",
-      startedAt: new Date("2026-09-07T00:00:00.000Z"),
-      audioSeconds: 12.5,
-      retentionSeconds: 604800,
-      expiresAt: new Date("2026-09-14T00:00:00.000Z"),
-      transcriptJsonl: '{"text":"hello"}',
-    });
-    const body = (await (await list(request())).json()) as {
-      sessions: Array<{ session_id: string }>;
-    };
-    expect(body.sessions.map((session) => session.session_id)).toEqual([
-      "session-1",
-    ]);
+    // manifest()'s started_utc plus the default 7-day retention gives an
+    // expiresAt of 2026-09-14T00:00Z; pin the clock before that so this test
+    // does not go stale on its own fixture.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      const { db } = await seed();
+      const prefix = "content/v1/7d/key-a/";
+      await syncSessionsForUser("user-a", clientFor(prefix, "session-1"));
+      const [row] = await db.select().from(storedSessions);
+      expect(row).toMatchObject({
+        sessionId: "session-1",
+        surface: "playground",
+        startedAt: new Date("2026-09-07T00:00:00.000Z"),
+        audioSeconds: 12.5,
+        retentionSeconds: 604800,
+        expiresAt: new Date("2026-09-14T00:00:00.000Z"),
+        transcriptJsonl: '{"text":"hello"}',
+      });
+      const body = (await (await list(request())).json()) as {
+        sessions: Array<{ session_id: string }>;
+      };
+      expect(body.sessions.map((session) => session.session_id)).toEqual([
+        "session-1",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("materialises an API session for a member project", async () => {
@@ -221,17 +230,27 @@ describe("session content sync", () => {
   });
 
   it("does not resurrect a deleted session on re-sync", async () => {
-    const { db } = await seed();
-    const client = clientFor("content/v1/7d/key-a/", "session-1");
-    await syncSessionsForUser("user-a", client);
-    await deleteSession("user-a", "session-1");
-    await syncSessionsForUser("user-a", client);
-    const [row] = await db
-      .select()
-      .from(storedSessions)
-      .where(eq(storedSessions.sessionId, "session-1"));
-    expect(row?.deletedAt).not.toBeNull();
-    expect(row?.transcriptJsonl).toBeNull();
+    // deleteSession() looks the row up through findSession(), which applies
+    // the same expiresAt-vs-now visibility filter as list(); past the
+    // fixture's 2026-09-14T00:00Z expiry it would silently no-op instead of
+    // deleting, so pin the clock as in the test above.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      const { db } = await seed();
+      const client = clientFor("content/v1/7d/key-a/", "session-1");
+      await syncSessionsForUser("user-a", client);
+      await deleteSession("user-a", "session-1");
+      await syncSessionsForUser("user-a", client);
+      const [row] = await db
+        .select()
+        .from(storedSessions)
+        .where(eq(storedSessions.sessionId, "session-1"));
+      expect(row?.deletedAt).not.toBeNull();
+      expect(row?.transcriptJsonl).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("inserts one row when syncing the same blobs twice", async () => {
@@ -258,28 +277,36 @@ describe("session content sync", () => {
   });
 
   it("keeps GET /api/sessions available when a blob client throws", async () => {
-    const { db } = await seed();
-    await db.insert(storedSessions).values({
-      sessionId: "existing",
-      surface: "playground",
-      keyId: "key-a",
-      provider: "github",
-      providerAccountId: "account-a",
-      mode: "transcribe",
-      startedAt: new Date("2026-09-07T00:00:00.000Z"),
-      endedAt: new Date("2026-09-07T00:00:01.000Z"),
-      retentionSeconds: 604800,
-      expiresAt: new Date("2026-09-14T00:00:00.000Z"),
-    });
-    await syncSessionsForUser("user-a", {
-      listSessionDirectories: async () => {
-        throw new Error("Azure unavailable");
-      },
-      readText: async () => null,
-    });
-    const response = await list(request());
-    expect(response.status).toBe(200);
-    expect((await response.json()).sessions).toHaveLength(1);
+    // The fixture row below expires 2026-09-14T00:00Z; pin the clock before
+    // that, as in the tests above, so list() still finds it live.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      const { db } = await seed();
+      await db.insert(storedSessions).values({
+        sessionId: "existing",
+        surface: "playground",
+        keyId: "key-a",
+        provider: "github",
+        providerAccountId: "account-a",
+        mode: "transcribe",
+        startedAt: new Date("2026-09-07T00:00:00.000Z"),
+        endedAt: new Date("2026-09-07T00:00:01.000Z"),
+        retentionSeconds: 604800,
+        expiresAt: new Date("2026-09-14T00:00:00.000Z"),
+      });
+      await syncSessionsForUser("user-a", {
+        listSessionDirectories: async () => {
+          throw new Error("Azure unavailable");
+        },
+        readText: async () => null,
+      });
+      const response = await list(request());
+      expect(response.status).toBe(200);
+      expect((await response.json()).sessions).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is a no-op without content configuration and GET behaves as before", async () => {

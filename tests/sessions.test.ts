@@ -180,26 +180,34 @@ describe("sessions routes", () => {
   });
 
   it("lists only live sessions owned by the caller with safe fields", async () => {
-    await seed();
-    const response = await list(request("/api/sessions", "token-a"));
-    const body = (await response.json()) as {
-      sessions: Array<Record<string, unknown>>;
-    };
-    expect(body.sessions.map((session) => session.session_id)).toEqual([
-      "a-playground",
-      "a-project",
-    ]);
-    expect(Object.keys(body.sessions[0] ?? {}).sort()).toEqual([
-      "audio_seconds",
-      "ended_at",
-      "expires_at",
-      "mode",
-      "project_id",
-      "retention_seconds",
-      "session_id",
-      "started_at",
-      "surface",
-    ]);
+    // seed()'s fixture rows expire 2026-09-14T00:00Z; pin the clock before
+    // that so this test does not go stale on its own fixture.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      await seed();
+      const response = await list(request("/api/sessions", "token-a"));
+      const body = (await response.json()) as {
+        sessions: Array<Record<string, unknown>>;
+      };
+      expect(body.sessions.map((session) => session.session_id)).toEqual([
+        "a-playground",
+        "a-project",
+      ]);
+      expect(Object.keys(body.sessions[0] ?? {}).sort()).toEqual([
+        "audio_seconds",
+        "ended_at",
+        "expires_at",
+        "mode",
+        "project_id",
+        "retention_seconds",
+        "session_id",
+        "started_at",
+        "surface",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("makes another user's and an unknown session indistinguishable", async () => {
@@ -252,90 +260,109 @@ describe("sessions routes", () => {
   });
 
   it("renders JSONL transcripts as text and downloads the raw JSONL on request", async () => {
-    await seed();
-    const transcript = await download(
-      request("/api/sessions/a-playground/download", "token-a"),
-      params("a-playground"),
-    );
-    expect(transcript.headers.get("content-type")).toBe(
-      "text/plain; charset=utf-8",
-    );
-    expect(transcript.headers.get("content-disposition")).toBe(
-      'attachment; filename="a-playground.txt"',
-    );
-    expect(await transcript.text()).toBe("Ada: A transcript\nBen: Second line");
-    const json = await download(
-      request("/api/sessions/a-playground/download?format=json", "token-a"),
-      params("a-playground"),
-    );
-    expect(json.headers.get("content-type")).toBe("application/x-ndjson");
-    expect(json.headers.get("content-disposition")).toBe(
-      'attachment; filename="a-playground.jsonl"',
-    );
-    expect(await json.text()).toBe(
-      [
-        '{"event":"transcript.final","speaker":"Ada","text":"A transcript"}',
-        "not JSON",
-        '{"event":"transcript.final","speaker":"Ben","text":"Second line"}',
-      ].join("\n"),
-    );
-    const invalid = await download(
-      request("/api/sessions/a-playground/download?format=xml", "token-a"),
-      params("a-playground"),
-    );
-    expect(invalid.status).toBe(400);
-    const empty = await download(
-      request("/api/sessions/a-project/download", "token-a"),
-      params("a-project"),
-    );
-    expect(await empty.text()).toBe("");
+    // seed()'s fixture rows expire 2026-09-14T00:00Z; download() goes
+    // through findSession(), which applies the same visibility filter as
+    // list(), so this needs the same pin.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      await seed();
+      const transcript = await download(
+        request("/api/sessions/a-playground/download", "token-a"),
+        params("a-playground"),
+      );
+      expect(transcript.headers.get("content-type")).toBe(
+        "text/plain; charset=utf-8",
+      );
+      expect(transcript.headers.get("content-disposition")).toBe(
+        'attachment; filename="a-playground.txt"',
+      );
+      expect(await transcript.text()).toBe(
+        "Ada: A transcript\nBen: Second line",
+      );
+      const json = await download(
+        request("/api/sessions/a-playground/download?format=json", "token-a"),
+        params("a-playground"),
+      );
+      expect(json.headers.get("content-type")).toBe("application/x-ndjson");
+      expect(json.headers.get("content-disposition")).toBe(
+        'attachment; filename="a-playground.jsonl"',
+      );
+      expect(await json.text()).toBe(
+        [
+          '{"event":"transcript.final","speaker":"Ada","text":"A transcript"}',
+          "not JSON",
+          '{"event":"transcript.final","speaker":"Ben","text":"Second line"}',
+        ].join("\n"),
+      );
+      const invalid = await download(
+        request("/api/sessions/a-playground/download?format=xml", "token-a"),
+        params("a-playground"),
+      );
+      expect(invalid.status).toBe(400);
+      const empty = await download(
+        request("/api/sessions/a-project/download", "token-a"),
+        params("a-project"),
+      );
+      expect(await empty.text()).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("soft-deletes content while retaining an idempotent billing record", async () => {
-    const { db } = await seed();
-    expect(
-      (
-        await DELETE(
-          request("/api/sessions/a-playground", "token-a"),
-          params("a-playground"),
-        )
-      ).status,
-    ).toBe(204);
-    const row = (
-      await db
-        .select()
-        .from(storedSessions)
-        .where(eq(storedSessions.sessionId, "a-playground"))
-    )[0];
-    expect(row).toMatchObject({
-      sessionId: "a-playground",
-      transcriptJsonl: null,
-      audioBlobPath: null,
-    });
-    expect(row?.deletedAt).not.toBeNull();
-    const history = await list(request("/api/sessions", "token-a"));
-    expect(history.status).toBe(200);
-    expect(
-      (
-        (await history.json()) as { sessions: Array<{ session_id: string }> }
-      ).sessions.map((session) => session.session_id),
-    ).toEqual(["a-project"]);
-    expect(
-      (
-        await getOne(
-          request("/api/sessions/a-playground", "token-a"),
-          params("a-playground"),
-        )
-      ).status,
-    ).toBe(404);
-    expect(
-      (
-        await DELETE(
-          request("/api/sessions/a-playground", "token-a"),
-          params("a-playground"),
-        )
-      ).status,
-    ).toBe(204);
+    // seed()'s fixture rows expire 2026-09-14T00:00Z; list()/getOne() apply
+    // the same visibility filter as the other tests above, so pin the clock.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      const { db } = await seed();
+      expect(
+        (
+          await DELETE(
+            request("/api/sessions/a-playground", "token-a"),
+            params("a-playground"),
+          )
+        ).status,
+      ).toBe(204);
+      const row = (
+        await db
+          .select()
+          .from(storedSessions)
+          .where(eq(storedSessions.sessionId, "a-playground"))
+      )[0];
+      expect(row).toMatchObject({
+        sessionId: "a-playground",
+        transcriptJsonl: null,
+        audioBlobPath: null,
+      });
+      expect(row?.deletedAt).not.toBeNull();
+      const history = await list(request("/api/sessions", "token-a"));
+      expect(history.status).toBe(200);
+      expect(
+        (
+          (await history.json()) as { sessions: Array<{ session_id: string }> }
+        ).sessions.map((session) => session.session_id),
+      ).toEqual(["a-project"]);
+      expect(
+        (
+          await getOne(
+            request("/api/sessions/a-playground", "token-a"),
+            params("a-playground"),
+          )
+        ).status,
+      ).toBe(404);
+      expect(
+        (
+          await DELETE(
+            request("/api/sessions/a-playground", "token-a"),
+            params("a-playground"),
+          )
+        ).status,
+      ).toBe(204);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("hides existing sessions when a playground setting is lowered", async () => {
@@ -471,22 +498,30 @@ describe("sessions routes", () => {
   });
 
   it("allows project members and refuses non-members", async () => {
-    const { projectA } = await seed();
-    const member = await getOne(
-      request("/api/sessions/a-project", "token-a"),
-      params("a-project"),
-    );
-    expect(member.status).toBe(200);
-    expect((await member.json()) as { project_id: string }).toMatchObject({
-      project_id: projectA.id,
-    });
-    const nonMember = await getOne(
-      request("/api/sessions/a-project", "token-b"),
-      params("a-project"),
-    );
-    expect(nonMember.status).toBe(404);
-    expect(await nonMember.json()).toEqual({
-      error: { code: "not_found", message: "Session not found" },
-    });
+    // seed()'s fixture rows expire 2026-09-14T00:00Z; getOne() goes through
+    // findSession()'s visibility filter, so pin the clock as above.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      const { projectA } = await seed();
+      const member = await getOne(
+        request("/api/sessions/a-project", "token-a"),
+        params("a-project"),
+      );
+      expect(member.status).toBe(200);
+      expect((await member.json()) as { project_id: string }).toMatchObject({
+        project_id: projectA.id,
+      });
+      const nonMember = await getOne(
+        request("/api/sessions/a-project", "token-b"),
+        params("a-project"),
+      );
+      expect(nonMember.status).toBe(404);
+      expect(await nonMember.json()).toEqual({
+        error: { code: "not_found", message: "Session not found" },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
