@@ -164,9 +164,21 @@ tracked centrally (#90); do not add a suite outside that issue.
    scripts; they are dependency-free Node builtins.
 5. `dicon_serve/docs/API.md` is the authoritative wire protocol for the worker.
    Never duplicate its service logic into this repository.
-6. **`src/design/` is vendored byte-for-byte across the five front ends**, and
-   `contracts/v1/` is a pinned copy of the core repository's fixture. Update
-   either only by copying from its supplier and checking with `cmp`.
+6. **Vendored copies are never edited here.** `contracts/v1/` is a pinned copy
+   of the core repository's fixture; update it only by copying from the
+   supplier and checking with `cmp`. `src/design/`,
+   `scripts/session-doctor.mjs` and `scripts/vendor-pin.mjs` are copies of
+   `speechrelay-www`, pinned to a supplier commit in `src/design/manifest.json`
+   and `scripts/vendored.json`; change them there, commit, then update the
+   copies here. `scripts/check-text-hygiene.mjs` is the one declared variant
+   (its extra exclusions, above) and is never overwritten. The offline test
+   only proves the copies match their own pins; comparing with the supplier
+   needs its checkout:
+
+   ```bash
+   node scripts/vendor-pin.mjs check --supplier ../speechrelay-www
+   node scripts/vendor-pin.mjs update --supplier ../speechrelay-www
+   ```
 
 ## Decided architecture (settled with the owner 2026-08-25 — do not re-litigate)
 
