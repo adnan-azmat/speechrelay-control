@@ -23,7 +23,7 @@ Work through the diff (`git diff`, `git diff --stat`, `git status`) and answer:
 2. **Regressions.** What else calls this? Does a caller rely on the old
    behaviour? Does it change the shape of a record the `interop/` test or the
    worker's own verifier depends on?
-3. **Invariants.** Does it touch any hard invariant in `CLAUDE.md` — the
+3. **Invariants.** Does it touch any hard invariant in `AGENTS.md` — the
    key-record contract (alphabet, lengths, salt-as-raw-bytes, the
    plaintext-once rule, the exact timestamp format), the ban on a synchronous
    admission call, plan living at the organisation not the project, or exact
@@ -38,7 +38,7 @@ Work through the diff (`git diff`, `git diff --stat`, `git status`) and answer:
 6. **Acceptance criteria — genuinely met?** Quote each criterion and say met /
    partially met / not met, with the evidence. "Tests pass" is not evidence
    that a criterion is met.
-7. **Docs.** Did the change make `CLAUDE.md` or `README.md` stale without
+7. **Docs.** Did the change make `AGENTS.md` or `README.md` stale without
    updating them? Did it duplicate anything that belongs only in
    `dicon_serve/docs/API.md`?
 
@@ -52,7 +52,7 @@ Work through the diff (`git diff`, `git diff --stat`, `git status`) and answer:
 
 ## Authoritative files
 
-`CLAUDE.md` · `interop/dicon_serve_keystore.py` (never edited, only read for
+`AGENTS.md` · `interop/dicon_serve_keystore.py` (never edited, only read for
 what it enforces) · `dicon_serve/docs/API.md` for wire-protocol compatibility ·
 `drizzle/` for what schema is actually committed · `tests/` for what was
 already pinned.

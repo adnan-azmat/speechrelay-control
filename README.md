@@ -1,7 +1,7 @@
 # speechrelay-control
 
 **Pre-release.** Nothing described here is deployed. No dollar figure in this
-repo (or in `CLAUDE.md`) is a quote — it's an estimate pending the owner's
+repo (or in `AGENTS.md`) is a quote — it's an estimate pending the owner's
 approval to provision anything.
 
 ## What this is

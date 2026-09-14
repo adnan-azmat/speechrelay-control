@@ -73,7 +73,7 @@ key-record contract the worker's verifier depends on.
 
 ## Authoritative files
 
-`CLAUDE.md` · `interop/dicon_serve_keystore.py` (read to know what it
+`AGENTS.md` · `interop/dicon_serve_keystore.py` (read to know what it
 enforces, never edited) · `dicon_serve/docs/API.md` for the worker's own auth
 posture · the Drizzle schema under `drizzle/` for what tenancy tables actually
 exist.

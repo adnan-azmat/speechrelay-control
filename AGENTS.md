@@ -1,42 +1,75 @@
 # AGENTS.md — speechrelay-control
 
-Stable entry point for every agent (Claude Code, Codex CLI, opencode) working
-in this repo. `CLAUDE.md` keeps the repo-specific working agreement and
-references this file; do not duplicate the content of one in the other.
+The working agreement for every agent (Claude Code, Codex CLI, opencode) in this
+repository. `CLAUDE.md` only points here; do not put rules there.
 
 ## Role
 
 Control plane for SpeechRelay: organisations, projects, users, plans, API-key issuance and the customer dashboard (Next.js). Vendors the worker key verifier at `interop/dicon_serve_keystore.py` byte-for-byte; the hygiene gate must never flag or reformat it.
 
+## What this is
+
+`speechrelay-control` is the **control plane** for SpeechRelay, the CPU-only
+streaming speech-AI API at `speechrelay.online`. The inference worker —
+Sortformer diarizer + DiCoN encoder + RNNT ASR behind a FastAPI/WebSocket
+service — lives in the separate private repository `dicon_serve`
+(`github.com/adnan-azmat/speechrelay`) and stays a **pure inference worker**: it
+will never gain account or billing routes.
+
+What exists in this repository today (check `src/` before trusting this list):
+tenancy, Auth.js login and HTTP key issuance (#68); the dashboard for keys,
+usage, session history and retention settings (#34, #99); playground token
+issuance with lifetime and per-grant allowance accounting
+(`src/lib/playground-ledger.ts`, #29) and the playground status and attempt
+routes; session history synced from blob storage on view
+(`src/lib/session-sync.ts`); and the API waitlist. Stripe checkout and webhook
+routes exist but do nothing unless every `STRIPE_*` variable is set
+(`src/lib/billing/config.ts`). **Lago metering is not built.** Paid billing is
+deferred on the roadmap; do not build it opportunistically.
+
+It is deployed on Vercel as the `speechrelay-app` project at
+`app.speechrelay.online`, with Neon Postgres (`dicon_serve/docs/GO_LIVE.md`).
+
 ## Tracking — one queue only
 
-All work status lives in the central issue queue:
-https://github.com/adnan-azmat/speechrelay/issues
+All work status lives in the central issue queue,
+<https://github.com/adnan-azmat/speechrelay/issues>, which belongs to the core
+repository. This repository's issues carry the `repo:speechrelay-control`
+label:
+`gh issue list -R adnan-azmat/speechrelay --label repo:speechrelay-control`.
 
-This sibling repo has **no issue tracker of its own**. Do not create issues,
-issue forms, backlogs or trackers here; file and amend everything centrally.
+This sibling repository has **no issue tracker of its own**. Do not create
+issues, issue forms, backlogs or trackers here; file and amend everything
+centrally.
 
 ## Toolchain
 
 - Node `24.3.0` (pinned by `.nvmrc`), package manager `pnpm@10.15.0`
   (pinned by `packageManager` in `package.json`), exact versions declared in
   `.speechrelay/manifest.json`.
-- Next.js 16 App Router, TypeScript 5.9, Vitest 3.2, ESLint 9, Prettier 3.6.
+- Next.js 16 App Router, TypeScript 5.9 (strict), Drizzle ORM + drizzle-kit
+  (SQL migrations in `drizzle/`), `pg` in production and `@electric-sql/pglite`
+  in tests, Auth.js v5 + `@auth/drizzle-adapter`, Vitest 3.2, ESLint 9,
+  Prettier 3.6.
+- `python3` on `PATH` for the interop test; CI pins Python 3.10 on purpose (see
+  invariant 1).
 - The fast tier is deterministic and offline: no network, no real servers, no
   skips. A missing prerequisite is a failure, not a skip.
 
 ## Checks
 
-| command             | proves                                         |
-| ------------------- | ---------------------------------------------- |
-| `pnpm format:check` | Prettier formatting (gate only, never rewrite) |
-| `pnpm lint`         | ESLint over `src`, `tests`, config             |
-| `pnpm typecheck`    | `tsc --noEmit`                                 |
-| `pnpm test`         | Vitest fast tier                               |
-| `pnpm build`        | production build                               |
+| command             | proves                                                            |
+| ------------------- | ----------------------------------------------------------------- |
+| `pnpm format:check` | Prettier formatting, Markdown included (gate only, never rewrite) |
+| `pnpm lint`         | ESLint over `src`, `tests`, config                                |
+| `pnpm typecheck`    | `tsc --noEmit`                                                    |
+| `pnpm test`         | Vitest fast tier                                                  |
+| `pnpm build`        | production build (needs the placeholder below)                    |
+| `pnpm doctor`       | read-only readiness report (`scripts/session-doctor.mjs`)         |
+| `pnpm text-hygiene` | changed-file gate for a missing final newline; never rewrites     |
 
-`pnpm build` needs `DATABASE_URL` to be set, and needs nothing else. Without
-it the NextAuth route's page data cannot be collected and the build fails with
+`pnpm build` needs `DATABASE_URL` to be set, and needs nothing else. Without it
+the NextAuth route's page data cannot be collected and the build fails with
 `Error: DATABASE_URL is required`. **No credential is involved**: the value is
 never connected to during a build, so a placeholder is enough, which is why CI
 passes exactly `postgresql://replace-me`. Measured 2026-09-06 on `main` at
@@ -49,135 +82,182 @@ DATABASE_URL=postgresql://replace-me pnpm build
 
 Never satisfy a check by typing a real credential into a terminal.
 
-Foundation gates added by Phase 1 (N02/N03):
-
-- `node scripts/session-doctor.mjs` — read-only doctor. Anything it cannot
-  verify reports **unknown or stale, never success**. Run it at session start.
-- `node scripts/check-text-hygiene.mjs` — changed-file gate that fails on a
-  missing final newline. It never reformats anything; vendored, generated and
-  binary paths are excluded (`--print-excludes` lists them).
-- `.speechrelay/manifest.json` — the strict manifest (role, default branch
+- The doctor reports anything it cannot verify as **unknown or stale, never
+  success**. Run it at session start.
+- `node scripts/check-text-hygiene.mjs` excludes vendored, generated and binary
+  paths (`--print-excludes` lists them). This repository's copy deliberately
+  also excludes `interop/` (the vendored verifier) and `drizzle/` (drizzle-kit
+  output, which never ends with a final newline); keep those exclusions.
+- `.speechrelay/manifest.json` is the strict manifest (role, default branch
   `main`, exact toolchain, check commands, central queue URL, env-var names
-  only). The doctor validates it against the repo; drift fails the doctor.
+  only). The doctor validates it against the repository; drift fails the doctor.
 - Check evidence is recorded per SHA in `.speechrelay/state/evidence/<sha>.json`
-  (schema 1: `sha`, `checks` all `"pass"`). The doctor only reports evidence
-  that matches the checked-out SHA; anything else is stale. Evidence and
-  session state live under `.speechrelay/state/`, which is gitignored. The
-  opt-in producer is `node scripts/session-doctor.mjs --write-evidence`; it
-  refuses a dirty tree and writes gitignored, per-checkout local evidence only
-  — never shared state. In this repo, build needs its placeholder, so produce
-  a green receipt with
+  (schema 1: `sha`, `checks`), gitignored from inside `.speechrelay/state/`. The
+  doctor reports only evidence that matches the checked-out SHA; anything else
+  is stale. The opt-in producer is `node scripts/session-doctor.mjs
+--write-evidence`; it refuses a dirty tree and writes per-checkout local
+  evidence only. Build needs its placeholder, so produce a green receipt with
   `DATABASE_URL=postgresql://replace-me node scripts/session-doctor.mjs --write-evidence`
-  (otherwise build records `fail`).
+  (otherwise build records `fail`). The core repository uses a different layout
+  on purpose; the mapping is in `dicon_serve/docs/DELEGATION.md`.
 
-## Working model — required, not guidance
+## Tests
 
-Future sessions run with **Claude Code (Opus) as orchestrator**, delegating
-implementation to CLI models in isolated git worktrees. The following are
-measured operational facts from prior sessions, not preferences.
+Fast, deterministic tier only. No network, no real server, no real OAuth
+provider, no real Azure. **No skipped tests** — a missing prerequisite (no
+`python3` on `PATH`, no DB) must **fail** the run, not skip it, because a skip
+is exactly how a broken interop contract would reach a customer unnoticed.
 
-### Roles
+Tests run against `@electric-sql/pglite` (real Postgres, in-process,
+deterministic) — never a service container, never a real cloud Postgres.
+`tests/integration.test.ts` runs the vendored verifier with `python3` against
+records this app writes; `tests/contracts.test.ts` checks the pinned
+`contracts/v1/` fixture.
 
-The orchestrator **investigates, judges evidence, decides, reviews, verifies,
-commits and integrates**. It does not type implementation. Lanes type.
+CI runs on every push: install with a frozen lockfile, format:check, lint,
+typecheck, test, build, and text hygiene on changed files. `pnpm test` is the one
+check that is cheap enough to run on every change; keep it that way — no network
+calls, no sleeps, no real database.
 
-### The three delegate models, and how to route work
+There is no Playwright suite in this repository. Browser journey gates are
+tracked centrally (#90); do not add a suite outside that issue.
 
-All three are capable. Route by **task shape — blast radius and how much
-judgement about this repo's invariants is required** — not by a quality
-ranking.
+## Hard invariants — do not violate these
 
-| model                         | invocation                                                                                                   | route here                                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| **codex `gpt-5.6-terra`**     | `codex exec -m gpt-5.6-terra --sandbox workspace-write --skip-git-repo-check -C <worktree> "$(cat spec.md)"` | multi-file implementation, security-sensitive files, anything where a wrong answer is expensive |
-| **opencode `qwen3.8-max`**    | `opencode run -m opencode-go/qwen3.8-max --variant medium "$(cat spec.md)"`                                  | same tier as terra; use to parallelize hard work across lanes                                   |
-| **opencode `muse-spark-1.3`** | `opencode run -m opencode/muse-spark-1.3-contributor-free --variant high "$(cat spec.md)"`                   | bounded single-file edits, applying exact text already decided, docs, config, boilerplate       |
+1. **The key-record contract, enforced by the vendored verifier.**
+   `interop/dicon_serve_keystore.py` is the worker's own `keystore.py`, vendored
+   verbatim below a provenance header. **Never edit, minify, or hand-regenerate
+   it.** Re-vendor only via `scripts/revendor-keystore.sh`; `dicon_serve` pins
+   this file's body hash in its own tests, so a hand edit here silently breaks
+   that pin.
+   - Alphabet `abcdefghijklmnopqrstuvwxyz234567` (32 chars); `key_id` 16 chars,
+     `secret` 32 chars; customer token `srk_<key_id>_<secret>`, length 53.
+   - `salt`: 16 random bytes, stored lowercase hex. `digest`:
+     `SHA-256(salt_bytes || utf8(secret))`, stored lowercase hex — the salt is
+     hashed as **raw bytes**, never as its hex string.
+   - **The plaintext token is returned exactly once, by the issuance response,
+     and is never stored or recoverable.** Every other read of an API key
+     returns the record, never the secret.
+   - Timestamps: `YYYY-MM-DDTHH:MM:SS.ffffff+00:00` — UTC, exactly 6 fractional
+     digits, literal `+00:00`. **Never `Z`.** The worker parses with Python's
+     `datetime.fromisoformat`, which rejects `Z` and only accepts 0/3/6
+     fractional digits. `Date.prototype.toISOString()` emits `Z` with 3 digits
+     and is wrong here — do not use it to stamp a key record.
+   - Two backends, asymmetric on unknown fields: the worker's **file** store
+     rewrites the whole file from decoded records on every mutation and
+     **drops** any field it doesn't know about (e.g. a later `plan_code`); the
+     **Azure Table** store patches with `MERGE` and **preserves** them.
+     Production is Azure Table. Write records so both behaviours are covered by
+     test, not assumed.
+2. **No synchronous admission call from the worker to this control plane.**
+   That design was considered and rejected: it would put control-plane latency
+   on every session start, and a control-plane outage would stop every new
+   session fleet-wide. The worker reads key records with its own verifier
+   behind a 5-second cache (`cache_seconds` default in `keystore.py`).
+   Consequence to state plainly whenever it's relevant: a control-plane outage
+   makes key data **stale**, it does not stop sessions.
+3. **Plan lives at the organisation, not the project.**
+   `organizations.plan_code` is the scoping level; don't add a per-project plan
+   column, and don't put a plan on the key record.
+4. **Every dependency pinned to an exact version, `pnpm-lock.yaml` committed.**
+   No `^`/`~` ranges. Never change a lockfile to add the doctor or hygiene
+   scripts; they are dependency-free Node builtins.
+5. `dicon_serve/docs/API.md` is the authoritative wire protocol for the worker.
+   Never duplicate its service logic into this repository.
+6. **`src/design/` is vendored byte-for-byte across the five front ends**, and
+   `contracts/v1/` is a pinned copy of the core repository's fixture. Update
+   either only by copying from its supplier and checking with `cmp`.
 
-**The prefixes are not interchangeable**: qwen is `opencode-go/`, muse-spark
-is `opencode/`. Stagger opencode launches. `deepseek-v4-flash` and
-`ox-alpha-free` are retired.
+## Decided architecture (settled with the owner 2026-08-25 — do not re-litigate)
 
-Evidence from 2026-09-05: eight lanes, seven on terra and one on muse-spark,
-all landed. The muse-spark lane produced an exact 53-line documentation
-insertion with zero unintended deletions. Route to it with a precise spec and
-it performs.
+- **Customer auth: Auth.js (NextAuth v5)**, GitHub + Google OAuth, **database
+  session strategy**, sessions in Postgres. Rejected: email magic links (a link
+  in spam is a failed signup) and self-hosted Keycloak/Ory (premature).
+- **Worker coupling is a shared record format, not a network call** — see
+  invariant 2.
+- **Metering + billing: Lago, self-hosted (AGPLv3)**, with **Stripe** payments
+  (#27, #28). Not built; paid billing is deferred on the roadmap until the free
+  playground is proven. Do not fork Lago into a proprietary product.
+- **Hosting** was decided as Azure Container Apps + Azure Database for
+  PostgreSQL; the owner **superseded that on 2026-08-30 with Vercel + managed
+  Postgres** (Neon). See "Go-live shape" in `dicon_serve/docs/DECISIONS.md`.
 
-### Running lanes
+### Tenancy schema
 
-```bash
-R=/home3/adnan/repos/SpeechRelay; SP=<scratchpad>
-git -C $R/speechrelay-control worktree add -b laneN/topic $R/wt-lN <base>
-nohup timeout 21600 codex exec -m gpt-5.6-terra --sandbox workspace-write \
-  --skip-git-repo-check -C "$R/wt-lN" "$(cat $SP/specN.md)" > $SP/lN.log 2>&1 < /dev/null &
-```
+`plans` (plan `code` PK) · `organizations` (plan lives here) · Auth.js
+`users` / `accounts` / `sessions` / `verification_tokens` · `memberships`
+(org + user, role owner/admin/member) · `projects` (org-scoped) · `api_keys`
+(project-scoped, holds `salt` + `digest`, never a plaintext token). Postgres is
+the source of truth for tenancy; the key store the worker reads is a
+**projection** of `api_keys`, not the other way round. The playground, billing,
+waitlist, rate-limit and stored-session tables are in `src/db/schema.ts`.
 
-- Run **three to six lanes at once** whenever work is independent. Lanes own
-  **disjoint file sets** — two agents in one file corrupts it. Work happens in
-  **isolated git worktrees** (`wt-lN` above), never in the main checkout.
-- `--sandbox danger-full-access` is blocked. `nohup codex exec` needs
-  `< /dev/null` or it exits immediately.
-- **Lanes have no outbound network and cannot bind a local socket.** The
-  orchestrator has neither restriction and must run every network- and
-  socket-level verification itself.
-- Lanes routinely cannot finish the full check tier inside their foreground
-  limit. **That is not a pass.** The orchestrator re-runs it.
-- **Lanes hand back a working tree and never commit.** `git merge laneN/topic`
-  reports "Already up to date" — expected, not a failure. Copy files into the
-  main checkout, re-verify there, commit there. One agent commits at a time.
-- **Never `git checkout <file>` inside a running lane's worktree** — it
-  silently discards that lane's uncommitted work. Copy the file aside and
-  `cp` it back.
-- **Kill only on stall**: static log AND clean `git status` AND no CPU. Never
-  on elapsed time. Always check exit status — `124` (or `143` through a pipe)
-  means the run produced nothing and looks like success if you only read the
-  tail.
-- Foreground `sleep` is blocked in the Claude Code harness; wait with a
-  backgrounded `timeout N bash -c 'while pgrep -f ...; do sleep 20; done'`.
-  **Never `pkill -f`** — it has matched and killed the orchestrator's own
-  shell, silently skipping the commit that followed.
+## Security and cost rules
 
-### Writing a spec that decides
+- **Never print or commit a secret.** No real OAuth client IDs/secrets,
+  connection strings, or Azure subscription/tenant IDs — placeholders only,
+  everywhere, including this file. `.env` is gitignored and is the first line
+  of `.gitignore`.
+- **The plaintext API-key token is returned exactly once**, by the issuance
+  response. The dashboard reveals it once in client state, then must never log,
+  persist, or otherwise make it recoverable afterward.
+- **Ask the owner before creating or changing any billable cloud resource or
+  exposing anything publicly.** Existing Vercel and Neon resources do not make
+  the next one pre-approved.
+- Every tenant-scoped query must filter by organisation (and project, where
+  applicable) — do not trust a client-supplied id alone. Cross-org access and
+  IDOR on project/key ids are the first things a reviewer should try.
 
-1. Decided values, not options — say which alternatives were rejected and why.
-2. **Owned file paths**, plus "touch nothing else".
-3. **What must NOT change, and why.**
-4. **EDIT vs REWRITE**, explicitly.
-5. Verification commands with baselines the orchestrator measured itself.
-6. **Prove each new check FAILS against broken input** — a test that passes on
-   a broken implementation is worse than no test, and a check that _hangs_
-   instead of failing is a defect in the check.
-7. **Do not commit. Never `git add -A`** — an untracked `.env` holds live
-   credentials.
-8. When several lanes need the same numbers, write one fact sheet and append it
-   to every spec.
+## Repo layout
 
-### Reviewing what comes back
+| path                              | what lives there                                                            |
+| --------------------------------- | --------------------------------------------------------------------------- |
+| `src/app/`                        | Next.js App Router — dashboard pages, API handlers                          |
+| `src/lib/keystore/`               | token generation, record encoding, the file and Azure Table backends        |
+| `src/lib/`                        | auth, billing, playground ledger, sessions, retention, rate limiting        |
+| `src/db/schema.ts`                | the Drizzle schema                                                          |
+| `drizzle/`                        | SQL migrations generated by drizzle-kit, checked in                         |
+| `interop/dicon_serve_keystore.py` | the worker's key verifier, **vendored byte-for-byte** — see invariant 1     |
+| `scripts/revendor-keystore.sh`    | the only way to update the vendored file                                    |
+| `contracts/v1/`                   | the pinned cross-repository contract fixture                                |
+| `src/design/`                     | the shared design system                                                    |
+| `tests/`                          | Vitest: schema, auth, key issuance, playground, sessions, interop, contract |
 
-- **Read the final file, never the lane's summary of it.**
-- **Verify every `file:line` citation** — these models copy bad citations
-  through.
-- **Check `git diff --stat` line counts against what you expect.** A lane
-  silently deleted a trailing newline in two consecutive sessions; the count
-  mismatch is the cheap detector, and the hygiene gate above is the cheap
-  enforcement.
-- Re-run the full verification yourself before committing.
+## How to work here
 
-### Session start and end
+- **Measure, don't assume.** If you state a number, say where it came from.
+  **Never invent completed work in a doc. If something was not measured, say it
+  was not measured.** Never invent a benchmark, a cost, or an issue number.
+- Smallest complete change that satisfies the stated acceptance criteria. No
+  drive-by refactors.
+- **Commit at meaningful boundaries.** A finished ticket, a reviewed lane, a
+  defect fixed with its regression test — anything coherent enough to describe
+  in one line and worth finding again in the history. Run the verification first
+  and quote its real numbers in the message. Never commit broken or
+  half-finished work, and never batch unrelated changes into one commit.
+- **Never `git add -A`** — a live Cloudflare token sits in an untracked `.env`.
+  Stage explicit paths, always.
 
-Start: run `node scripts/session-doctor.mjs`, read the central issue queue,
-pick a `status:ready` issue, say which one you are taking. End: update state,
-hand off through the issue and the state file (`.speechrelay/state/`) —
-**not** through a hand-written prose prompt.
+**Session start and end.** Start: run `pnpm doctor`, read the central issue
+queue, pick a `status:ready` issue, say which one you are taking. End: update the
+issue and, when the issue needs one, the check receipt — **not** a hand-written
+prose prompt.
 
-## Hard limits in this repo
+## Delegating to other CLI models
 
-- No runtime app code, migrations, content or styling changes from foundation
-  work; the doctor, hygiene gate, their tests, and these agent documents are
-  the only files Phase 1 touches here.
-- Never change a lockfile to add the scripts above — they are dependency-free
-  Node builtins.
-- No cloud mutations, nothing that costs money. Never invent a measurement, a
-  benchmark, a cost, or an issue number.
+The orchestrator investigates, decides, reviews, verifies and commits; delegated
+lanes type in isolated worktrees and never commit. Routing, launch commands and
+lane rules for all six repositories live in one file in the core repository:
+`../dicon_serve/docs/DELEGATION.md` from a standard checkout, or
+<https://github.com/adnan-azmat/speechrelay/blob/main/docs/DELEGATION.md>. If
+you cannot read it, do not guess model names or flags, and do not launch lanes;
+the rules in this file still apply.
+
+## Claude Code
+
+Claude Code also reads `.claude/agents/` (`reviewer`, `security-reviewer`; both
+read-only) and `.claude/settings.json`, whose deny list blocks reading `.env`,
+`git push`, destructive git and `rm -rf`, `az`, and database migrations.
 
 ## Writing: plain English, and comments that earn their place
 
