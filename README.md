@@ -1,8 +1,9 @@
 # speechrelay-control
 
-**Pre-release.** Nothing described here is deployed. No dollar figure in this
-repo (or in `AGENTS.md`) is a quote — it's an estimate pending the owner's
-approval to provision anything.
+**Pre-release.** The control plane is deployed on Vercel at
+`app.speechrelay.online`, backed by Neon Postgres; the dated deployment record
+is in `../dicon_serve/docs/GO_LIVE.md`. Paid billing remains deferred. No dollar
+figure here is a customer quote.
 
 ## What this is
 
@@ -16,10 +17,12 @@ speech-AI API at `speechrelay.online`.
   streaming protocol live in the separate `dicon_serve` repo; its wire
   protocol is authoritative in `dicon_serve/docs/API.md` and is not
   duplicated here.
-- Not metered or billed yet. Lago (self-hosted) and Stripe are decided but not
-  built (issues #27/#28).
-- Not quota-enforcing yet.
-- Not metered or billed yet, and no Playwright suite is included.
+- Paid billing is deferred. Stripe routes exist but are disabled unless all
+  required Stripe settings are present; Lago metering is not built.
+- Playground grants already enforce lifetime and per-grant allowances; see
+  `src/lib/playground-ledger.ts`.
+- No Playwright suite is included here; browser journeys live in
+  `speechrelay-play`.
 
 ## Prerequisites
 
@@ -75,8 +78,8 @@ real Azure.
 `WORKER_HEALTH_URL` is the unauthenticated `/ready` URL of the worker fleet.
 When it is unset, the status route answers `"unknown"` and never probes.
 
-None of these are provisioned yet. Creating the Azure resources behind
-`DATABASE_URL` or `KEYSTORE_TABLE_ENDPOINT` needs the owner's approval first.
+Creating or changing billable resources still needs the owner's approval;
+existing deployments do not authorize new provisioning.
 
 ## Migrations
 
@@ -116,15 +119,10 @@ skip it.
 ```bash
 pnpm lint
 pnpm typecheck
-pnpm build
+DATABASE_URL=postgresql://replace-me pnpm build
 ```
 
-CI runs install (frozen lockfile), lint, typecheck, test, and build on every
-push.
-
----
-
-None of the commands on this page have been run by the agent that wrote this
-file — it did not install dependencies, run migrations, start the dev server,
-lint, typecheck, test, or build. Treat this as the intended developer
-workflow, not a verified one, until someone runs it.
+CI runs install (frozen lockfile), format:check, lint, typecheck, test, build,
+and changed-file text hygiene on every push. The build uses the placeholder
+above without connecting to a database; see `AGENTS.md` for the measured build
+requirements. Local verification belongs in the check receipt, not this README.
