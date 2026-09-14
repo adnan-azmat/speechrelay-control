@@ -32,6 +32,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -58,23 +59,100 @@ function git(dir, args, { binary = false } = {}) {
     timeout: 20000,
     maxBuffer: 64 * 1024 * 1024,
   });
-  if (res.error || res.status !== 0) return null;
+  if (res.error || res.signal) {
+    throw new Unknown(
+      `git ${args[0]} could not complete (${res.error?.code ?? res.signal})`,
+    );
+  }
+  if (res.status !== 0) return null;
   return binary ? res.stdout : res.stdout.trim();
 }
 
-function readPin(root, pin) {
-  const file = path.join(root, pin.manifest);
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function validatePin(value, pin, { rehash = false } = {}) {
+  const supplier = value?.supplier;
+  if (
+    !isObject(value) ||
+    !isObject(supplier) ||
+    typeof supplier.repository !== "string" ||
+    !supplier.repository.trim() ||
+    !(
+      supplier.revision === null ||
+      (typeof supplier.revision === "string" &&
+        REVISION.test(supplier.revision))
+    ) ||
+    !isObject(value.files) ||
+    (value.variants !== undefined && !isObject(value.variants))
+  ) {
+    throw new Unknown(
+      `${pin.manifest}: invalid pin; expected supplier {repository, revision}, files and optional variants objects`,
+    );
+  }
+  for (const name of pinnedNames(value)) {
+    // Pins describe flat, public source directories, never paths or dotfiles.
+    if (
+      !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name) ||
+      name === path.basename(pin.manifest)
+    ) {
+      throw new Unknown(
+        `${pin.manifest}: invalid file name ${JSON.stringify(name)}`,
+      );
+    }
+  }
+  for (const [name, hash] of Object.entries(value.files)) {
+    if (typeof hash !== "string" || (!rehash && !/^[0-9a-f]{64}$/.test(hash))) {
+      throw new Unknown(`${pin.manifest}: invalid sha256 for ${name}`);
+    }
+  }
+  for (const [name, reason] of Object.entries(value.variants ?? {})) {
+    if (
+      Object.hasOwn(value.files, name) ||
+      typeof reason !== "string" ||
+      !reason.trim()
+    ) {
+      throw new Unknown(
+        `${pin.manifest}: variant ${name} needs a reason and must not also be pinned`,
+      );
+    }
+  }
+  return value;
+}
+
+// Refuse symlinks at every component before reading or overwriting local files.
+function localPath(root, relative) {
+  const parts = relative.split("/");
+  let file = root;
+  for (let i = 0; i < parts.length; i++) {
+    file = path.join(file, parts[i]);
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) continue;
+    if (i === parts.length - 1 ? !stat.isFile() : !stat.isDirectory()) {
+      throw new Unknown(
+        `${relative}: expected a regular file under real directories`,
+      );
+    }
+  }
+  return file;
+}
+
+function readPin(root, pin, options) {
+  const file = localPath(root, pin.manifest);
   if (!existsSync(file)) throw new Unknown(`missing pin file ${pin.manifest}`);
+  let value;
   try {
-    return JSON.parse(readFileSync(file, "utf8"));
+    value = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     throw new Unknown(`cannot parse ${pin.manifest}`);
   }
+  return validatePin(value, pin, options);
 }
 
 function writePin(root, pin, value) {
   writeFileSync(
-    path.join(root, pin.manifest),
+    localPath(root, pin.manifest),
     `${JSON.stringify(value, null, 2)}\n`,
   );
 }
@@ -83,7 +161,7 @@ function writePin(root, pin, value) {
 function localNames(root, pin) {
   const manifestName = path.basename(pin.manifest);
   return readdirSync(path.join(root, pin.dir), { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name !== manifestName)
+    .filter((entry) => entry.name !== manifestName)
     .map((entry) => entry.name)
     .sort();
 }
@@ -100,19 +178,8 @@ function sameList(a, b) {
 }
 
 function checkLocal(root, pin, value, problems) {
-  const supplier = value.supplier;
-  if (
-    !supplier ||
-    typeof supplier.repository !== "string" ||
-    !(supplier.revision === null || REVISION.test(supplier.revision))
-  ) {
-    problems.push(
-      `${pin.manifest}: supplier must be {repository, revision: <40-hex sha> | null}`,
-    );
-    return;
-  }
   for (const [name, hash] of Object.entries(value.files ?? {})) {
-    const file = path.join(root, pin.dir, name);
+    const file = localPath(root, `${pin.dir}/${name}`);
     if (!existsSync(file)) {
       problems.push(`${pin.dir}/${name}: pinned but missing`);
     } else if (sha256(readFileSync(file)) !== hash) {
@@ -120,7 +187,7 @@ function checkLocal(root, pin, value, problems) {
     }
   }
   for (const name of Object.keys(value.variants ?? {})) {
-    if (!existsSync(path.join(root, pin.dir, name))) {
+    if (!existsSync(localPath(root, `${pin.dir}/${name}`))) {
       problems.push(`${pin.dir}/${name}: declared variant but missing`);
     }
   }
@@ -144,10 +211,42 @@ function parseSupplierPin(text, pin, revision) {
       `cannot parse ${pin.manifest} at supplier commit ${revision}`,
     );
   }
-  if (value?.supplier?.revision !== null || typeof value.files !== "object") {
+  if (value?.supplier?.revision !== null) {
     throw new Unknown(
       `${pin.manifest} at ${revision} is not a supplier pin (revision must be null)`,
     );
+  }
+  return validatePin(value, pin);
+}
+
+function supplierPinAt(supplierDir, pin, revision) {
+  const text = git(supplierDir, ["show", `${revision}:${pin.manifest}`]);
+  if (text === null)
+    throw new Unknown(`supplier commit ${revision} has no ${pin.manifest}`);
+  const value = parseSupplierPin(text, pin, revision);
+  if (Object.keys(value.variants ?? {}).length) {
+    throw new Unknown(
+      `${pin.manifest}: supplier must pin its own files, not declare variants`,
+    );
+  }
+  if (pin.exact) {
+    const listing = git(supplierDir, [
+      "ls-tree",
+      "--name-only",
+      "-z",
+      `${revision}:${pin.dir}`,
+    ]);
+    if (listing === null)
+      throw new Unknown(`cannot list ${pin.dir} at ${revision}`);
+    const names = listing
+      .split("\0")
+      .filter((name) => name && name !== path.basename(pin.manifest))
+      .sort();
+    if (!sameList(names, Object.keys(value.files).sort())) {
+      throw new Unknown(
+        `${pin.manifest}: supplier file set does not match its pin at ${revision}`,
+      );
+    }
   }
   return value;
 }
@@ -165,14 +264,12 @@ function checkSupplier(root, supplierDir, pin, value, problems, notes) {
   }
   const at = (rev, name) =>
     git(supplierDir, ["show", `${rev}:${pin.dir}/${name}`], { binary: true });
-  const supplierPinText = git(supplierDir, [
-    "show",
-    `${revision}:${pin.manifest}`,
-  ]);
-  if (supplierPinText === null) {
-    throw new Unknown(`${repository}@${revision} has no ${pin.manifest}`);
+  const supplierPin = supplierPinAt(supplierDir, pin, revision);
+  if (supplierPin.supplier.repository !== repository) {
+    throw new Unknown(
+      `${pin.manifest}: supplier repository differs from ${repository}`,
+    );
   }
-  const supplierPin = parseSupplierPin(supplierPinText, pin, revision);
   const supplierNames = Object.keys(supplierPin.files).sort();
   if (!sameList(supplierNames, pinnedNames(value))) {
     problems.push(
@@ -193,7 +290,14 @@ function checkSupplier(root, supplierDir, pin, value, problems, notes) {
     }
   }
   const head = git(supplierDir, ["rev-parse", "HEAD"]);
-  if (head && head !== revision) {
+  if (!head) throw new Unknown(`cannot read supplier HEAD in ${supplierDir}`);
+  if (head !== revision) {
+    const headPin = supplierPinAt(supplierDir, pin, head);
+    if (!sameList(Object.keys(headPin.files).sort(), supplierNames)) {
+      notes.push(
+        `${pin.dir}: supplier HEAD ${head} has a different file set; run update to adopt it`,
+      );
+    }
     const moved = Object.keys(value.files ?? {}).filter((name) => {
       const bytes = at(head, name);
       return bytes === null || sha256(bytes) !== value.files[name];
@@ -213,18 +317,27 @@ function update(root, supplierDir, pin, value, revision) {
       `${pin.manifest}: this repository is the supplier; use rehash`,
     );
   }
-  const supplierPinText = git(supplierDir, [
-    "show",
-    `${revision}:${pin.manifest}`,
-  ]);
-  if (supplierPinText === null) {
-    throw new Unknown(`supplier commit ${revision} has no ${pin.manifest}`);
+  const supplierPin = supplierPinAt(supplierDir, pin, revision);
+  if (supplierPin.supplier.repository !== value.supplier.repository) {
+    throw new Unknown(
+      `${pin.manifest}: supplier repository differs from ${value.supplier.repository}`,
+    );
   }
-  const supplierPin = parseSupplierPin(supplierPinText, pin, revision);
   const variants = value.variants ?? {};
+  for (const name of Object.keys(variants)) {
+    if (
+      !Object.hasOwn(supplierPin.files, name) ||
+      !existsSync(localPath(root, `${pin.dir}/${name}`))
+    ) {
+      throw new Unknown(
+        `${pin.manifest}: variant ${name} is missing locally or from the supplier`,
+      );
+    }
+  }
   const files = {};
+  const writes = [];
+  const removals = [];
   for (const name of Object.keys(supplierPin.files).sort()) {
-    if (name in variants) continue;
     const bytes = git(supplierDir, ["show", `${revision}:${pin.dir}/${name}`], {
       binary: true,
     });
@@ -233,13 +346,24 @@ function update(root, supplierDir, pin, value, revision) {
         `supplier commit ${revision} is missing ${pin.dir}/${name}`,
       );
     }
-    writeFileSync(path.join(root, pin.dir, name), bytes);
+    if (sha256(bytes) !== supplierPin.files[name]) {
+      throw new Unknown(
+        `${pin.dir}/${name}: supplier bytes do not match ${pin.manifest} at ${revision}`,
+      );
+    }
+    if (Object.hasOwn(variants, name)) continue;
+    writes.push([localPath(root, `${pin.dir}/${name}`), bytes]);
     files[name] = sha256(bytes);
   }
   if (pin.exact) {
     for (const name of localNames(root, pin)) {
-      if (!(name in files) && !(name in variants)) {
-        rmSync(path.join(root, pin.dir, name));
+      if (!Object.hasOwn(files, name) && !Object.hasOwn(variants, name)) {
+        if (!Object.hasOwn(value.files, name)) {
+          throw new Unknown(
+            `${pin.dir}/${name}: unpinned local entry; refusing to delete it`,
+          );
+        }
+        removals.push(localPath(root, `${pin.dir}/${name}`));
       }
     }
   }
@@ -249,7 +373,11 @@ function update(root, supplierDir, pin, value, revision) {
   if (supplierPin.revision !== undefined) next.revision = supplierPin.revision;
   next.files = files;
   if (Object.keys(variants).length) next.variants = variants;
-  writePin(root, pin, next);
+  return () => {
+    for (const [file, bytes] of writes) writeFileSync(file, bytes);
+    for (const file of removals) rmSync(file);
+    writePin(root, pin, next);
+  };
 }
 
 function rehash(root, pin, value) {
@@ -262,10 +390,16 @@ function rehash(root, pin, value) {
     ? localNames(root, pin)
     : Object.keys(value.files).sort();
   const files = {};
+  validatePin(
+    { ...value, files: Object.fromEntries(names.map((name) => [name, ""])) },
+    pin,
+    { rehash: true },
+  );
   for (const name of names) {
-    files[name] = sha256(readFileSync(path.join(root, pin.dir, name)));
+    files[name] = sha256(readFileSync(localPath(root, `${pin.dir}/${name}`)));
   }
-  writePin(root, pin, { ...value, files });
+  const next = validatePin({ ...value, files }, pin);
+  return () => writePin(root, pin, next);
 }
 
 function parseArgs(argv) {
@@ -297,7 +431,10 @@ function main() {
   const root = opts.repo;
   try {
     if (opts.command === "rehash") {
-      for (const pin of PINS) rehash(root, pin, readPin(root, pin));
+      const changes = PINS.map((pin) =>
+        rehash(root, pin, readPin(root, pin, { rehash: true })),
+      );
+      for (const apply of changes) apply();
       process.stdout.write(
         "vendor-pin: supplier pins rewritten from local files\n",
       );
@@ -312,8 +449,11 @@ function main() {
       const revision = git(opts.supplier, ["rev-parse", "HEAD"]);
       if (!revision)
         throw new Unknown(`supplier ${opts.supplier} has no commit`);
-      for (const pin of PINS)
-        update(root, opts.supplier, pin, readPin(root, pin), revision);
+      // Resolve both pins and every source/destination before changing either set.
+      const changes = PINS.map((pin) =>
+        update(root, opts.supplier, pin, readPin(root, pin), revision),
+      );
+      for (const apply of changes) apply();
       process.stdout.write(
         `vendor-pin: pinned to supplier commit ${revision}\n`,
       );
@@ -337,7 +477,7 @@ function main() {
     );
     return problems.length ? 1 : 0;
   } catch (error) {
-    if (!(error instanceof Unknown)) throw error;
+    if (!(error instanceof Unknown) && !error.code) throw error;
     process.stderr.write(`vendor-pin: unknown: ${error.message}\n`);
     return 2;
   }

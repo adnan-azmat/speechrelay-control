@@ -44,6 +44,7 @@ describe("vendored design system", () => {
       [join(process.cwd(), "scripts", "vendor-pin.mjs"), "check"],
       { encoding: "utf8" },
     );
+    expect(result.error).toBeUndefined();
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
   });

@@ -1,11 +1,11 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "f0cae6f4978ea382a7d705b37fcec61cec11aacf"
+    "revision": "484f18d7bf91c4fbab405f56d7080cc4ba46f6f9"
   },
   "files": {
     "session-doctor.mjs": "110a8c0dcb15e922eccf71340ed7c6b6b5cf09fd51091b6d9ede063df1b95a79",
-    "vendor-pin.mjs": "08919f881fc4390d58c6a79ad6de301a3e5eb65cbbe547447ae90e2b94f12dee"
+    "vendor-pin.mjs": "d7d432aafa2308373ab364eb66c436807855ece1e9af9be15587d6eef73fe06d"
   },
   "variants": {
     "check-text-hygiene.mjs": "Deliberate variant: also excludes interop/ (the vendored worker verifier) and drizzle/ (drizzle-kit output without final newlines). Never overwrite it with the supplier copy."
