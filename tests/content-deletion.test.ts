@@ -68,6 +68,9 @@ class BlobStore implements ContentBlobClient {
     if (this.deletesBeforeFailure-- <= 0) throw new Error("injected");
     this.blobs.delete(blobName);
   }
+  async signReadUrl(): Promise<string> {
+    throw new Error("not used by deletion");
+  }
 }
 
 const playgroundManifest = (

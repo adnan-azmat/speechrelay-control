@@ -1,6 +1,6 @@
 import { getSessionUser } from "@/lib/auth/session";
 import { error } from "@/lib/http";
-import { getSessionTranscript } from "@/lib/sessions";
+import { getSessionAudioUrl, getSessionTranscript } from "@/lib/sessions";
 
 export const runtime = "nodejs";
 
@@ -11,13 +11,31 @@ export async function GET(
   const user = await getSessionUser(request);
   if (!user) return error("unauthorized", "Sign in required", 401);
   const { sessionId } = await params;
+  const format = new URL(request.url).searchParams.get("format");
+  if (format === "audio") {
+    const audio = await getSessionAudioUrl(user.id, sessionId);
+    if (audio.status === "not_found") {
+      return error("not_found", "Session not found", 404);
+    }
+    if (audio.status === "unavailable") {
+      return error("unavailable", "Audio download is unavailable", 503);
+    }
+    // Audio is never proxied through this app. The signed URL must not be
+    // cached or leak through a Referer.
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: audio.url,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
   const session = await getSessionTranscript(user.id, sessionId);
   if (!session) return error("not_found", "Session not found", 404);
-  const format = new URL(request.url).searchParams.get("format");
   if (format !== null && format !== "json") {
     return error("bad_request", "Invalid download format", 400);
   }
-  // A scoped blob credential is being created; audio download will use a short-lived SAS redirect in a later change.
   const transcriptJsonl = session.transcript_jsonl ?? "";
   if (format === "json") {
     return new Response(transcriptJsonl, {

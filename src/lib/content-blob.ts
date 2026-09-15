@@ -1,5 +1,10 @@
 import { ClientSecretCredential } from "@azure/identity";
-import { BlobServiceClient } from "@azure/storage-blob";
+import {
+  BlobSASPermissions,
+  BlobServiceClient,
+  generateBlobSASQueryParameters,
+  SASProtocol,
+} from "@azure/storage-blob";
 
 export type SessionBlobDirectory = { sessionId: string; blobPrefix: string };
 
@@ -7,6 +12,10 @@ export type SessionBlobDirectory = { sessionId: string; blobPrefix: string };
 // at `<prefix>/<tier>/<owner>/<session>/`, owner being the key id for playground
 // content and the project id for API content.
 export const CONTENT_TIERS = ["7d", "30d", "90d"];
+
+// An issued URL stays valid until it expires even if the session is deleted
+// meanwhile, unless the blob itself is already gone; keep the window short.
+export const AUDIO_URL_TTL_MS = 60 * 1000;
 
 export function contentPrefix() {
   return process.env.AZURE_CONTENT_PREFIX || "content/v1";
@@ -28,6 +37,12 @@ export interface ContentBlobClient {
   listBlobNames(prefix: string): Promise<string[]>;
   /** Deletes a blob and its snapshots; a missing blob is not an error. */
   deleteBlob(blobName: string): Promise<void>;
+  /** A read-only HTTPS URL for exactly this blob, served as an attachment. */
+  signReadUrl(
+    blobName: string,
+    expiresOn: Date,
+    downloadName: string,
+  ): Promise<string>;
 }
 
 /** The Azure-backed client, or null when the five variables are not all set. */
@@ -89,6 +104,24 @@ export function contentBlobClientFromEnv(): ContentBlobClient | null {
       await container
         .getBlobClient(blobName)
         .deleteIfExists({ deleteSnapshots: "include" });
+    },
+    async signReadUrl(blobName, expiresOn, downloadName) {
+      // The app holds a service principal, not an account key, so this is a
+      // user delegation SAS bounded by the same expiry.
+      const key = await service.getUserDelegationKey(new Date(), expiresOn);
+      const sas = generateBlobSASQueryParameters(
+        {
+          containerName: container.containerName,
+          blobName,
+          permissions: BlobSASPermissions.parse("r"),
+          protocol: SASProtocol.Https,
+          expiresOn,
+          contentDisposition: `attachment; filename="${downloadName}"`,
+        },
+        key,
+        account,
+      );
+      return `${container.getBlobClient(blobName).url}?${sas.toString()}`;
     },
   };
 }

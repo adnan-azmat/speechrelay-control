@@ -55,6 +55,10 @@ class FakeContentBlobClient implements ContentBlobClient {
   }
 
   async deleteBlob() {}
+
+  async signReadUrl(): Promise<string> {
+    throw new Error("not used by sync");
+  }
 }
 
 function request() {
@@ -425,6 +429,7 @@ describe("session content sync", () => {
         readText: async () => null,
         listBlobNames: async () => [],
         deleteBlob: async () => {},
+        signReadUrl: async () => "",
       });
       const response = await list(request());
       expect(response.status).toBe(200);

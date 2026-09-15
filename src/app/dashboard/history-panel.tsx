@@ -96,6 +96,11 @@ export function HistoryPanel() {
                   >
                     Download JSON transcript
                   </a>{" "}
+                  <a
+                    href={`/api/sessions/${encodeURIComponent(session.session_id)}/download?format=audio`}
+                  >
+                    Download audio
+                  </a>{" "}
                   <button
                     type="button"
                     onClick={() => remove(session.session_id)}

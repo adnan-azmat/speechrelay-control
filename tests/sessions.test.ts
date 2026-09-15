@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as list } from "@/app/api/sessions/route";
 import { DELETE, GET as getOne } from "@/app/api/sessions/[sessionId]/route";
 import { GET as download } from "@/app/api/sessions/[sessionId]/download/route";
+import type { ContentBlobClient } from "@/lib/content-blob";
 import {
   accounts,
+  contentDeletions,
   memberships,
   organizations,
   playgroundSettings,
@@ -16,6 +18,14 @@ import {
   users,
 } from "@/db/schema";
 import { freshDb } from "./helpers/db";
+
+const blob = vi.hoisted(() => ({
+  client: null as ContentBlobClient | null,
+}));
+vi.mock("@/lib/content-blob", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/content-blob")>()),
+  contentBlobClientFromEnv: () => blob.client,
+}));
 
 // Lines written by the worker's content recorder, pinned by the supplier
 // contract so this test cannot drift from what the worker stores (#102).
@@ -527,5 +537,109 @@ describe("sessions routes", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("audio download", () => {
+    const NOW = new Date("2026-09-07T00:00:00.000Z");
+    const audioPath = "content/v1/30d/worker-key/a-playground/audio.wav";
+    let signed: Array<[string, Date, string]>;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(NOW);
+      signed = [];
+      blob.client = {
+        listSessionDirectories: async () => [],
+        readText: async () => null,
+        listBlobNames: async () => [],
+        deleteBlob: async () => {},
+        signReadUrl: async (name, expiresOn, downloadName) => {
+          signed.push([name, expiresOn, downloadName]);
+          return "https://account.blob.core.windows.net/content/signed";
+        },
+      };
+    });
+
+    afterEach(() => {
+      blob.client = null;
+      vi.useRealTimers();
+    });
+
+    const audio = (sessionId: string, token: string) =>
+      download(
+        request(`/api/sessions/${sessionId}/download?format=audio`, token),
+        params(sessionId),
+      );
+
+    it("redirects to a 60-second read URL for exactly the owned blob", async () => {
+      const { db } = await seed();
+      await db
+        .update(storedSessions)
+        .set({ audioBlobPath: audioPath })
+        .where(eq(storedSessions.sessionId, "a-playground"));
+      const response = await audio("a-playground", "token-a");
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(
+        "https://account.blob.core.windows.net/content/signed",
+      );
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(signed).toEqual([
+        [audioPath, new Date(NOW.valueOf() + 60_000), "a-playground.wav"],
+      ]);
+
+      blob.client = null;
+      expect((await audio("a-playground", "token-a")).status).toBe(503);
+    });
+
+    it("refuses foreign, deleted, expired, erased and misplaced audio like a missing session", async () => {
+      const { db } = await seed();
+      await db
+        .update(storedSessions)
+        .set({ audioBlobPath: audioPath })
+        .where(eq(storedSessions.sessionId, "a-playground"));
+      await db
+        .update(storedSessions)
+        .set({ audioBlobPath: "content/v1/30d/worker-key/a-deleted/audio.wav" })
+        .where(eq(storedSessions.sessionId, "a-deleted"));
+      // An API session's blobs live under its project id, not the key id.
+      await db
+        .update(storedSessions)
+        .set({ audioBlobPath: "content/v1/30d/worker-key/a-project/audio.wav" })
+        .where(eq(storedSessions.sessionId, "a-project"));
+      await db.insert(storedSessions).values({
+        sessionId: "expired",
+        surface: "playground",
+        keyId: "worker-key",
+        provider: "github",
+        providerAccountId: "account-a",
+        mode: "transcribe",
+        startedAt: new Date("2026-08-01T00:00:00.000Z"),
+        endedAt: new Date("2026-08-01T00:01:00.000Z"),
+        audioSeconds: 60,
+        audioBlobPath: "content/v1/7d/worker-key/expired/audio.wav",
+        retentionSeconds: 604800,
+        expiresAt: new Date("2026-08-08T00:00:00.000Z"),
+      });
+
+      const missing = await audio("missing", "token-a");
+      const expectMissing = async (response: Response) => {
+        expect(response.status).toBe(404);
+        expect(await response.json()).toEqual(await missing.clone().json());
+        expect(headers(response)).toEqual(headers(missing));
+      };
+      await expectMissing(await audio("a-playground", "token-b"));
+      await expectMissing(await audio("a-deleted", "token-a"));
+      await expectMissing(await audio("a-project", "token-a"));
+      await expectMissing(await audio("expired", "token-a"));
+      // A recorded key-prefix erasure refuses even an untombstoned row.
+      await db.insert(contentDeletions).values({
+        owner: "worker-key",
+        sessionId: "",
+        requestedAt: NOW,
+        settleAfter: NOW,
+      });
+      await expectMissing(await audio("a-playground", "token-a"));
+      expect(signed).toEqual([]);
+    });
   });
 });
