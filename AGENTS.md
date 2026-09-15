@@ -282,3 +282,8 @@ read-only) and `.claude/settings.json`, whose deny list blocks reading `.env`,
   valuable text in this project and several actively prevent regressions.
 - Prefer reuse and small modules over repetition. Do not add a second way to do
   something that already has one.
+- **Test what matters** (owner, 2026-09-15). Add tests for real behaviour and
+  real failure modes, not for every line. Keep them neither verbose nor too
+  narrow, and do not restate what another test or a framework guarantee already
+  covers. Code and tests are concise, correct, clean and easy to read, with no
+  bloat.
