@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import { GET as list } from "@/app/api/sessions/route";
@@ -14,6 +16,20 @@ import {
   users,
 } from "@/db/schema";
 import { freshDb } from "./helpers/db";
+
+// Lines written by the worker's content recorder, pinned by the supplier
+// contract so this test cannot drift from what the worker stores (#102).
+const storedLines = (
+  JSON.parse(
+    readFileSync(
+      join(process.cwd(), "contracts", "v1", "speechrelay-contracts.json"),
+      "utf8",
+    ),
+  ) as { examples: { stored_transcript_lines: string[] } }
+).examples.stored_transcript_lines;
+// A line the recorder is still writing when the transcript is read.
+const partialLine = (storedLines[0] ?? "").slice(0, 40);
+const storedJsonl = [storedLines[0], partialLine, storedLines[1]].join("\n");
 
 const params = (sessionId: string) => ({
   params: Promise.resolve({ sessionId }),
@@ -108,11 +124,7 @@ async function seed() {
       provider: "github",
       providerAccountId: "account-a",
       startedAt: new Date("2026-09-07T03:00:00.000Z"),
-      transcriptJsonl: [
-        '{"event":"transcript.final","speaker":"Ada","text":"A transcript"}',
-        "not JSON",
-        '{"event":"transcript.final","speaker":"Ben","text":"Second line"}',
-      ].join("\n"),
+      transcriptJsonl: storedJsonl,
       audioBlobPath: "audio/a-playground.wav",
     },
     {
@@ -131,8 +143,7 @@ async function seed() {
       provider: "github",
       providerAccountId: "account-b",
       startedAt: new Date("2026-09-07T04:00:00.000Z"),
-      transcriptJsonl:
-        '{"event":"transcript.final","speaker":"Ben","text":"B transcript"}',
+      transcriptJsonl: storedLines[1],
     },
     {
       ...common,
@@ -141,8 +152,7 @@ async function seed() {
       provider: "github",
       providerAccountId: "account-a",
       startedAt: new Date("2026-09-07T05:00:00.000Z"),
-      transcriptJsonl:
-        '{"event":"transcript.final","speaker":"Ada","text":"Deleted transcript"}',
+      transcriptJsonl: storedLines[0],
       deletedAt: new Date("2026-09-07T06:00:00.000Z"),
     },
   ]);
@@ -278,7 +288,7 @@ describe("sessions routes", () => {
         'attachment; filename="a-playground.txt"',
       );
       expect(await transcript.text()).toBe(
-        "Ada: A transcript\nBen: Second line",
+        "speaker_0: Hello there.\nspeaker_1: Hi, how are you?",
       );
       const json = await download(
         request("/api/sessions/a-playground/download?format=json", "token-a"),
@@ -288,13 +298,7 @@ describe("sessions routes", () => {
       expect(json.headers.get("content-disposition")).toBe(
         'attachment; filename="a-playground.jsonl"',
       );
-      expect(await json.text()).toBe(
-        [
-          '{"event":"transcript.final","speaker":"Ada","text":"A transcript"}',
-          "not JSON",
-          '{"event":"transcript.final","speaker":"Ben","text":"Second line"}',
-        ].join("\n"),
-      );
+      expect(await json.text()).toBe(storedJsonl);
       const invalid = await download(
         request("/api/sessions/a-playground/download?format=xml", "token-a"),
         params("a-playground"),

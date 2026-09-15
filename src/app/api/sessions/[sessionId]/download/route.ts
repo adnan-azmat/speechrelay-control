@@ -36,8 +36,10 @@ export async function GET(
         if (
           typeof event === "object" &&
           event !== null &&
-          "event" in event &&
-          event.event === "transcript.final" &&
+          // Stored lines are the worker's wire events, pinned by
+          // contracts/v1 stored_transcript_lines (#102).
+          "type" in event &&
+          event.type === "transcript.final" &&
           "speaker" in event &&
           "text" in event &&
           typeof event.speaker === "string" &&
