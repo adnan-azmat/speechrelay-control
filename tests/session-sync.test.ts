@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as list } from "@/app/api/sessions/route";
+import { GET as download } from "@/app/api/sessions/[sessionId]/download/route";
 import type {
   ContentBlobClient,
   SessionBlobDirectory,
@@ -163,6 +166,65 @@ describe("session content sync", () => {
       expect(body.sessions.map((session) => session.session_id)).toEqual([
         "session-1",
       ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("downloads speaker text from worker-recorded lines after ingestion", async () => {
+    // The pinned lines are produced by the worker's recorder (#102), so this
+    // covers the stored format end to end rather than a hand-written mock.
+    const storedLines = (
+      JSON.parse(
+        readFileSync(
+          join(process.cwd(), "contracts", "v1", "speechrelay-contracts.json"),
+          "utf8",
+        ),
+      ) as { examples: { stored_transcript_lines: string[] } }
+    ).examples.stored_transcript_lines;
+    const storedJsonl = `${storedLines.join("\n")}\n`;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      await seed();
+      const prefix = "content/v1/7d/key-a/";
+      const client = new FakeContentBlobClient(
+        new Map([
+          [
+            prefix,
+            [{ sessionId: "session-1", blobPrefix: `${prefix}session-1/` }],
+          ],
+        ]),
+        new Map([
+          [
+            `${prefix}session-1/manifest.json`,
+            manifest({ transcript_lines: 2 }),
+          ],
+          [`${prefix}session-1/transcript.jsonl`, storedJsonl],
+        ]),
+      );
+      await syncSessionsForUser("user-a", client);
+      const sessionParams = {
+        params: Promise.resolve({ sessionId: "session-1" }),
+      };
+      const text = await download(
+        new Request(
+          "https://control.example/api/sessions/session-1/download",
+          request(),
+        ),
+        sessionParams,
+      );
+      expect(await text.text()).toBe(
+        "speaker_0: Hello there.\nspeaker_1: Hi, how are you?",
+      );
+      const raw = await download(
+        new Request(
+          "https://control.example/api/sessions/session-1/download?format=json",
+          request(),
+        ),
+        sessionParams,
+      );
+      expect(await raw.text()).toBe(storedJsonl);
     } finally {
       vi.useRealTimers();
     }
