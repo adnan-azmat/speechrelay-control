@@ -25,7 +25,9 @@ type Transcript = {
 export function HistoryPanel() {
   const [sessions, setSessions] = useState<HistorySession[] | null>(null);
   const [complete, setComplete] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState("");
@@ -44,6 +46,7 @@ export function HistoryPanel() {
     if (result.ok) {
       setSessions(result.sessions);
       setComplete(result.complete);
+      setNextCursor(result.nextCursor);
     }
   }, [run]);
 
@@ -58,6 +61,26 @@ export function HistoryPanel() {
   function refresh() {
     setLoading(true);
     return load();
+  }
+
+  async function loadMore() {
+    if (nextCursor === null) return;
+    setLoadingMore(true);
+    const result = await run("history:more", () => loadHistory(nextCursor));
+    if (!mounted.current || result === undefined) {
+      setLoadingMore(false);
+      return;
+    }
+    setLoadingMore(false);
+    // A failed continuation keeps what is already shown; the button remains
+    // so the same page can be requested again.
+    if (!result.ok) {
+      setLoadFailed(true);
+      return;
+    }
+    setSessions((current) => [...(current ?? []), ...result.sessions]);
+    setComplete(result.complete);
+    setNextCursor(result.nextCursor);
   }
 
   function markPending(key: string, on: boolean) {
@@ -227,6 +250,15 @@ export function HistoryPanel() {
             </tbody>
           </table>
         </div>
+      ) : null}
+      {!loading && nextCursor !== null ? (
+        <button
+          type="button"
+          disabled={loadingMore}
+          onClick={() => void loadMore()}
+        >
+          {loadingMore ? "Loading older sessions…" : "Load older sessions"}
+        </button>
       ) : null}
       <h3>Erase playground history</h3>
       <p>

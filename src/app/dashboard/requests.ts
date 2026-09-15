@@ -13,7 +13,12 @@ export type HistorySession = {
 };
 
 export type HistoryResult =
-  | { ok: true; sessions: HistorySession[]; complete: boolean }
+  | {
+      ok: true;
+      sessions: HistorySession[];
+      complete: boolean;
+      nextCursor: string | null;
+    }
   | { ok: false };
 
 type Fetch = typeof fetch;
@@ -35,11 +40,14 @@ const sessionUrl = (sessionId: string) =>
   `/api/sessions/${encodeURIComponent(sessionId)}`;
 
 export async function loadHistory(
+  cursor: string | null = null,
   fetchImpl: Fetch = fetch,
 ): Promise<HistoryResult> {
-  const body = (await json(fetchImpl, "/api/sessions")) as {
+  const query = cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+  const body = (await json(fetchImpl, `/api/sessions${query}`)) as {
     sessions?: HistorySession[];
     sync?: string;
+    next_cursor?: string | null;
   } | null;
   if (!body || !Array.isArray(body.sessions)) return { ok: false };
   // Only a completed storage check can confirm that nothing is stored.
@@ -47,6 +55,7 @@ export async function loadHistory(
     ok: true,
     sessions: body.sessions,
     complete: body.sync === "complete",
+    nextCursor: body.next_cursor ?? null,
   };
 }
 

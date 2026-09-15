@@ -8,8 +8,13 @@ import type {
   ContentBlobClient,
   SessionBlobDirectory,
 } from "@/lib/content-blob";
+import { ContentTooLargeError } from "@/lib/content-blob";
 import { deleteSession } from "@/lib/sessions";
-import { syncSessionsForUser } from "@/lib/session-sync";
+import {
+  MAX_DIRECTORIES_PER_OWNER,
+  MAX_SYNC_SESSIONS,
+  syncSessionsForUser,
+} from "@/lib/session-sync";
 import {
   accounts,
   memberships,
@@ -33,13 +38,15 @@ const contentNames = [
 
 class FakeContentBlobClient implements ContentBlobClient {
   readonly prefixes: string[] = [];
+  readonly limits: Array<number | undefined> = [];
   constructor(
     private readonly directories = new Map<string, SessionBlobDirectory[]>(),
     private readonly texts = new Map<string, string | null>(),
   ) {}
 
-  async listSessionDirectories(prefix: string) {
+  async listSessionDirectories(prefix: string, limit?: number) {
     this.prefixes.push(prefix);
+    this.limits.push(limit);
     return this.directories.get(prefix) ?? [];
   }
 
@@ -460,5 +467,94 @@ describe("session content sync", () => {
       clientFor("content/v1/7d/key-a/", "session-1", null),
     );
     expect(await db.select().from(storedSessions)).toHaveLength(0);
+  });
+
+  it("asks the blob store for at most the per-owner directory limit", async () => {
+    await seed();
+    const client = clientFor("content/v1/7d/key-a/", "session-1");
+    await syncSessionsForUser("user-a", client);
+    expect(client.limits.length).toBeGreaterThan(0);
+    expect(
+      client.limits.every((limit) => limit === MAX_DIRECTORIES_PER_OWNER),
+    ).toBe(true);
+  });
+
+  it("bounds downloads and inserts per request and continues on the next", async () => {
+    const { db } = await seed();
+    const prefix = "content/v1/7d/key-a/";
+    const total = MAX_SYNC_SESSIONS + 5;
+    const texts = new Map<string, string | null>();
+    for (let index = 0; index < total; index += 1) {
+      texts.set(
+        `${prefix}session-${index}/manifest.json`,
+        manifest({ session_id: `session-${index}` }),
+      );
+      texts.set(
+        `${prefix}session-${index}/transcript.jsonl`,
+        '{"text":"hello"}',
+      );
+    }
+    const client = new FakeContentBlobClient(
+      new Map([
+        [
+          prefix,
+          Array.from({ length: total }, (_, index) => ({
+            sessionId: `session-${index}`,
+            blobPrefix: `${prefix}session-${index}/`,
+          })),
+        ],
+      ]),
+      texts,
+    );
+
+    expect(await syncSessionsForUser("user-a", client)).toMatchObject({
+      status: "complete",
+      inserted: MAX_SYNC_SESSIONS,
+    });
+    expect(await syncSessionsForUser("user-a", client)).toMatchObject({
+      status: "complete",
+      inserted: 5,
+    });
+    expect(await syncSessionsForUser("user-a", client)).toMatchObject({
+      status: "complete",
+      inserted: 0,
+    });
+    expect(await db.select().from(storedSessions)).toHaveLength(total);
+  });
+
+  it("skips one oversized transcript instead of failing the whole sync", async () => {
+    const { db } = await seed();
+    const prefix = "content/v1/7d/key-a/";
+    const client: ContentBlobClient = {
+      listSessionDirectories: async (listed) =>
+        listed === prefix
+          ? [
+              { sessionId: "big", blobPrefix: `${prefix}big/` },
+              { sessionId: "ok", blobPrefix: `${prefix}ok/` },
+            ]
+          : [],
+      readText: async (blobName) => {
+        if (blobName.endsWith("big/transcript.jsonl")) {
+          throw new ContentTooLargeError();
+        }
+        if (blobName.endsWith("manifest.json")) {
+          return manifest({
+            session_id: blobName.includes("big") ? "big" : "ok",
+          });
+        }
+        if (blobName.endsWith("transcript.jsonl")) return '{"text":"hello"}';
+        return null;
+      },
+      listBlobNames: async () => [],
+      deleteBlob: async () => {},
+      signReadUrl: async () => "",
+    };
+
+    expect(await syncSessionsForUser("user-a", client)).toMatchObject({
+      status: "complete",
+      inserted: 1,
+    });
+    const rows = await db.select().from(storedSessions);
+    expect(rows.map((row) => row.sessionId)).toEqual(["ok"]);
   });
 });

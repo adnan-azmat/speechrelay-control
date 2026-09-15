@@ -8,6 +8,18 @@ import {
 
 export type SessionBlobDirectory = { sessionId: string; blobPrefix: string };
 
+// Text blobs are manifests and JSONL transcripts. A cap keeps a malformed or
+// oversized blob from making the control plane allocate unbounded memory.
+export const MAX_CONTENT_TEXT_BYTES = 2 * 1024 * 1024;
+
+/** Thrown by readText when a blob is larger than the caller's cap. */
+export class ContentTooLargeError extends Error {
+  constructor() {
+    super("content_too_large");
+    this.name = "ContentTooLargeError";
+  }
+}
+
 // Mirrors dicon_serve content_ship.TIERS and session_blob_prefix: content lives
 // at `<prefix>/<tier>/<owner>/<session>/`, owner being the key id for playground
 // content and the project id for API content.
@@ -29,10 +41,19 @@ export function quoteSegment(value: string) {
 }
 
 export interface ContentBlobClient {
-  /** Session directories directly under one `content/v1/<tier>/<owner>/` prefix. */
-  listSessionDirectories(prefix: string): Promise<SessionBlobDirectory[]>;
-  /** UTF-8 text of one blob, or null when it does not exist. */
-  readText(blobName: string): Promise<string | null>;
+  /**
+   * Session directories directly under one `content/v1/<tier>/<owner>/`
+   * prefix, at most `limit` of them when a limit is given.
+   */
+  listSessionDirectories(
+    prefix: string,
+    limit?: number,
+  ): Promise<SessionBlobDirectory[]>;
+  /**
+   * UTF-8 text of one blob, or null when it does not exist. Throws
+   * ContentTooLargeError when the blob exceeds `maxBytes`.
+   */
+  readText(blobName: string, maxBytes?: number): Promise<string | null>;
   /** Every blob name under a prefix, at any depth. */
   listBlobNames(prefix: string): Promise<string[]>;
   /** Deletes a blob and its snapshots; a missing blob is not an error. */
@@ -67,7 +88,7 @@ export function contentBlobClientFromEnv(): ContentBlobClient | null {
   );
 
   return {
-    async listSessionDirectories(prefix) {
+    async listSessionDirectories(prefix, limit) {
       const directories: SessionBlobDirectory[] = [];
       for await (const entry of container.listBlobsByHierarchy("/", {
         prefix,
@@ -85,12 +106,33 @@ export function contentBlobClientFromEnv(): ContentBlobClient | null {
         } catch {
           // A malformed name is not a worker session directory.
         }
+        if (limit !== undefined && directories.length >= limit) break;
       }
       return directories;
     },
-    async readText(blobName) {
+    async readText(blobName, maxBytes = MAX_CONTENT_TEXT_BYTES) {
       const blob = container.getBlobClient(blobName);
-      if (!(await blob.exists())) return null;
+      // One call that both checks existence and reports the size, so an
+      // oversized blob is rejected before anything is downloaded. Only a 404
+      // is "missing"; an auth or network error must still fail the sync.
+      const properties = await blob.getProperties().catch((cause: unknown) => {
+        if (
+          typeof cause === "object" &&
+          cause !== null &&
+          (cause as { statusCode?: number }).statusCode === 404
+        ) {
+          return null;
+        }
+        throw cause;
+      });
+      if (!properties) return null;
+      if (
+        maxBytes !== undefined &&
+        typeof properties.contentLength === "number" &&
+        properties.contentLength > maxBytes
+      ) {
+        throw new ContentTooLargeError();
+      }
       return (await blob.downloadToBuffer()).toString("utf8");
     },
     async listBlobNames(prefix) {

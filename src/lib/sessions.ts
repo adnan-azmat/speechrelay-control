@@ -23,11 +23,12 @@ import {
 import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
 import {
   API_DEFAULT_RETENTION_SECONDS,
-  effectiveExpiresAt,
   PLAYGROUND_DEFAULT_RETENTION_SECONDS,
-  RETENTION_OFF,
-  type RetentionSeconds,
 } from "@/lib/retention";
+
+// One page of history. The query fetches one extra row to tell whether an
+// older page exists; the extra row is never returned.
+export const HISTORY_PAGE_SIZE = 100;
 
 const sessionFields = {
   session_id: storedSessions.sessionId,
@@ -48,10 +49,64 @@ const sessionDetailFields = {
   audio_blob_path: storedSessions.audioBlobPath,
 };
 
-const retentionFields = {
-  playground_retention_seconds: playgroundSettings.retentionSeconds,
-  project_retention_seconds: projects.contentRetentionSeconds,
-};
+const playgroundJoin = and(
+  eq(storedSessions.provider, playgroundSettings.provider),
+  eq(storedSessions.providerAccountId, playgroundSettings.providerAccountId),
+);
+
+/**
+ * The current retention setting for a row, falling back to the surface
+ * default. Shared with the retention sweep so a row hidden here is exactly a
+ * row the sweep will physically remove.
+ */
+function currentRetentionSql() {
+  return sql<number>`case
+    when ${storedSessions.surface} = 'playground'
+      then coalesce(${playgroundSettings.retentionSeconds}, ${PLAYGROUND_DEFAULT_RETENTION_SECONDS})
+      else coalesce(${projects.contentRetentionSeconds}, ${API_DEFAULT_RETENTION_SECONDS})
+  end`;
+}
+
+/**
+ * A row is visible while the shorter of its stored and current windows has not
+ * passed. Off (`0`) is its own clause rather than "expires at started_at": a
+ * row whose started_at is ahead of the clock -- worker/control skew -- must
+ * still be hidden after the user asked us to keep nothing. The clock is a
+ * bound parameter, never SQL `now()`, so tests under fake timers are exact.
+ */
+function visiblePredicate(now: Date): SQL {
+  const effective = sql<number>`least(${storedSessions.retentionSeconds}, ${currentRetentionSql()})`;
+  return and(
+    sql`${effective} <> 0`,
+    sql`${storedSessions.startedAt} + make_interval(secs => ${effective}) > ${now}`,
+  ) as SQL;
+}
+
+export type HistoryCursor = { startedAt: Date; sessionId: string };
+
+export function encodeHistoryCursor(cursor: HistoryCursor): string {
+  return Buffer.from(
+    JSON.stringify({ s: cursor.startedAt.toISOString(), i: cursor.sessionId }),
+  ).toString("base64url");
+}
+
+/** Null for anything that is not a cursor this app issued; never throws. */
+export function decodeHistoryCursor(value: string): HistoryCursor | null {
+  if (value.length === 0 || value.length > 256) return null;
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8"),
+    ) as { s?: unknown; i?: unknown };
+    if (typeof parsed.s !== "string" || typeof parsed.i !== "string") {
+      return null;
+    }
+    const startedAt = new Date(parsed.s);
+    if (Number.isNaN(startedAt.valueOf())) return null;
+    return { startedAt, sessionId: parsed.i };
+  } catch {
+    return null;
+  }
+}
 
 async function ownershipPredicate(userId: string): Promise<SQL> {
   const db = getDb();
@@ -86,30 +141,42 @@ async function ownershipPredicate(userId: string): Promise<SQL> {
   return or(playground, api) as SQL;
 }
 
-export async function listSessions(userId: string) {
+export async function listSessions(
+  userId: string,
+  cursor: HistoryCursor | null = null,
+  now = new Date(),
+) {
   const db = getDb();
+  const afterCursor = cursor
+    ? sql`(${storedSessions.startedAt} < ${cursor.startedAt}
+        or (${storedSessions.startedAt} = ${cursor.startedAt}
+          and ${storedSessions.sessionId} > ${cursor.sessionId}))`
+    : undefined;
   const rows = await db
-    .select({ ...sessionFields, ...retentionFields })
+    .select(sessionFields)
     .from(storedSessions)
-    .leftJoin(
-      playgroundSettings,
-      and(
-        eq(storedSessions.provider, playgroundSettings.provider),
-        eq(
-          storedSessions.providerAccountId,
-          playgroundSettings.providerAccountId,
-        ),
-      ),
-    )
+    .leftJoin(playgroundSettings, playgroundJoin)
     .leftJoin(projects, eq(storedSessions.projectId, projects.id))
     .where(
-      and(isNull(storedSessions.deletedAt), await ownershipPredicate(userId)),
+      and(
+        isNull(storedSessions.deletedAt),
+        await ownershipPredicate(userId),
+        visiblePredicate(now),
+        afterCursor,
+      ),
     )
-    .orderBy(desc(storedSessions.startedAt), asc(storedSessions.sessionId));
-  return rows
-    .filter(isSessionVisible)
-    .map(withoutRetentionFields)
-    .slice(0, 100);
+    .orderBy(desc(storedSessions.startedAt), asc(storedSessions.sessionId))
+    .limit(HISTORY_PAGE_SIZE + 1);
+  const sessions = rows.slice(0, HISTORY_PAGE_SIZE);
+  const last = sessions[sessions.length - 1];
+  const nextCursor =
+    rows.length > HISTORY_PAGE_SIZE && last
+      ? encodeHistoryCursor({
+          startedAt: last.started_at,
+          sessionId: last.session_id,
+        })
+      : null;
+  return { sessions, nextCursor };
 }
 
 export async function getSession(userId: string, sessionId: string) {
@@ -117,7 +184,7 @@ export async function getSession(userId: string, sessionId: string) {
   if (!session) return null;
   // The key id and blob path are storage internals, never response fields.
   const { key_id: _keyId, audio_blob_path: _path, ...result } = session;
-  return withoutRetentionFields(result);
+  return result;
 }
 
 export async function getSessionTranscript(userId: string, sessionId: string) {
@@ -222,42 +289,6 @@ export async function deleteSession(
   return { session_id: row.sessionId };
 }
 
-type SessionWithRetention = {
-  started_at: Date;
-  expires_at: Date;
-  surface: string;
-  playground_retention_seconds: number | null;
-  project_retention_seconds: number | null;
-};
-
-function isSessionVisible(session: SessionWithRetention): boolean {
-  const currentRetentionSeconds =
-    session.surface === "playground"
-      ? (session.playground_retention_seconds ??
-        PLAYGROUND_DEFAULT_RETENTION_SECONDS)
-      : (session.project_retention_seconds ?? API_DEFAULT_RETENTION_SECONDS);
-  // Off is not "expires at started_at": a row whose started_at sits in the
-  // future -- clock skew between a worker and this app is enough -- would
-  // otherwise still be visible after the user asked us to keep nothing.
-  if (currentRetentionSeconds === RETENTION_OFF) return false;
-  return (
-    effectiveExpiresAt(
-      session.started_at,
-      session.expires_at,
-      currentRetentionSeconds as RetentionSeconds,
-    ) > new Date()
-  );
-}
-
-function withoutRetentionFields<T extends Record<string, unknown>>(session: T) {
-  const {
-    playground_retention_seconds: _playgroundRetentionSeconds,
-    project_retention_seconds: _projectRetentionSeconds,
-    ...result
-  } = session;
-  return result;
-}
-
 async function findSession(
   userId: string,
   sessionId: string,
@@ -265,27 +296,18 @@ async function findSession(
 ) {
   const db = getDb();
   const rows = await db
-    .select({ ...sessionDetailFields, ...retentionFields })
+    .select(sessionDetailFields)
     .from(storedSessions)
-    .leftJoin(
-      playgroundSettings,
-      and(
-        eq(storedSessions.provider, playgroundSettings.provider),
-        eq(
-          storedSessions.providerAccountId,
-          playgroundSettings.providerAccountId,
-        ),
-      ),
-    )
+    .leftJoin(playgroundSettings, playgroundJoin)
     .leftJoin(projects, eq(storedSessions.projectId, projects.id))
     .where(
       and(
         eq(storedSessions.sessionId, sessionId),
         includeDeleted ? undefined : isNull(storedSessions.deletedAt),
         await ownershipPredicate(userId),
+        visiblePredicate(new Date()),
       ),
     )
     .limit(1);
-  const session = rows[0];
-  return session && isSessionVisible(session) ? session : null;
+  return rows[0] ?? null;
 }

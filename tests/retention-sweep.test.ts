@@ -194,9 +194,9 @@ describe("retention sweep", () => {
       status: "complete",
       inserted: 1,
     });
-    expect((await listSessions("user-a")).map((s) => s.session_id)).toEqual([
-      "old",
-    ]);
+    expect(
+      (await listSessions("user-a")).sessions.map((s) => s.session_id),
+    ).toEqual(["old"]);
 
     await setRetention(db, "account-a", RETENTION_7_DAYS);
     const result = await runRetentionSweep(store, NOW);
@@ -213,7 +213,10 @@ describe("retention sweep", () => {
       .where(eq(storedSessions.sessionId, "old"));
     expect(row?.deletedAt).not.toBeNull();
     expect(row).toMatchObject({ transcriptJsonl: null, audioBlobPath: null });
-    expect(await listSessions("user-a")).toEqual([]);
+    expect(await listSessions("user-a")).toEqual({
+      sessions: [],
+      nextCursor: null,
+    });
     expect(
       (
         await db
@@ -237,18 +240,19 @@ describe("retention sweep", () => {
       }),
     );
     await syncSessionsForUser("user-a", store);
-    expect((await listSessions("user-a")).map((s) => s.session_id)).toEqual([
-      "off3",
-      "off1",
-      "off2",
-    ]);
+    expect(
+      (await listSessions("user-a")).sessions.map((s) => s.session_id),
+    ).toEqual(["off3", "off1", "off2"]);
 
     await setRetention(db, "account-a", 0);
     await runRetentionSweep(store, NOW);
 
     expect(store.names("content/v1/30d/key-a/")).toEqual([]);
     expect(store.names("content/v1/90d/key-a/")).toEqual([]);
-    expect(await listSessions("user-a")).toEqual([]);
+    expect(await listSessions("user-a")).toEqual({
+      sessions: [],
+      nextCursor: null,
+    });
     expect(
       (await db.select().from(storedSessions)).every(
         (row) => row.deletedAt !== null,
@@ -294,7 +298,10 @@ describe("retention sweep", () => {
     expect(await syncSessionsForUser("user-a", store)).toMatchObject({
       inserted: 0,
     });
-    expect(await listSessions("user-a")).toEqual([]);
+    expect(await listSessions("user-a")).toEqual({
+      sessions: [],
+      nextCursor: null,
+    });
 
     await runRetentionSweep(store, NOW);
     expect(store.names("content/v1/90d/key-a/old/")).toEqual([]);

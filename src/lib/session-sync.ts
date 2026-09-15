@@ -7,6 +7,7 @@ import {
 } from "@/db/schema";
 import {
   CONTENT_TIERS,
+  ContentTooLargeError,
   contentBlobClientFromEnv,
   contentPrefix,
   quoteSegment,
@@ -16,6 +17,17 @@ import {
 import { contentOwners, retryContentDeletions } from "@/lib/content-deletion";
 
 const MAX_RETENTION_SECONDS = 7776000;
+
+// Bounds for one sync request. The blob store is the only unbounded input, so a
+// page view must never walk an account's whole history. Enumeration is capped
+// per owner and unknown sessions are capped per request, bounding the
+// downloads and inserts one request can do. A session already in the table is
+// skipped before any download, so a capped pass still makes forward progress
+// and the next request continues with directories it has not materialised yet.
+export const MAX_DIRECTORIES_PER_OWNER = 500;
+export const MAX_SYNC_SESSIONS = 25;
+export const MAX_MANIFEST_BYTES = 64 * 1024;
+export const MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024;
 
 type Owner = {
   kind: "api" | "playground";
@@ -100,6 +112,7 @@ export async function syncSessionsForUser(
           owner,
           directories: await client.listSessionDirectories(
             `${prefix}/${tier}/${quoteSegment(owner.id)}/`,
+            MAX_DIRECTORIES_PER_OWNER,
           ),
         })),
       ),
@@ -131,10 +144,19 @@ export async function syncSessionsForUser(
     const inserts = await mapConcurrent(
       candidates
         .filter(({ directory }) => !known.has(directory.sessionId))
+        .slice(0, MAX_SYNC_SESSIONS)
         .map(
           ({ owner, directory }) =>
             () =>
-              syncDirectory(db, client, owner, directory),
+              syncDirectory(db, client, owner, directory).catch((cause) => {
+                if (cause instanceof ContentTooLargeError) {
+                  // One oversized blob skips its own session; it must not cost
+                  // the whole page's sync or the other directories.
+                  logSyncError("content_sync.too_large", cause);
+                  return false;
+                }
+                throw cause;
+              }),
         ),
       8,
     );
@@ -144,11 +166,15 @@ export async function syncSessionsForUser(
     // The error TYPE only. A blob path carries a key_id and an exception
     // string is not a safe place to risk one, which is the same rule
     // `content_ship.py` follows on the worker side.
-    console.error(
-      `content_sync.failed error=${cause instanceof Error ? cause.name : "unknown"}`,
-    );
+    logSyncError("content_sync.failed", cause);
     return { status: "failed", inserted: 0 };
   }
+}
+
+function logSyncError(event: string, cause: unknown) {
+  console.error(
+    `${event} error=${cause instanceof Error ? cause.name : "unknown"}`,
+  );
 }
 
 async function syncDirectory(
@@ -159,6 +185,7 @@ async function syncDirectory(
 ): Promise<boolean> {
   const manifestText = await client.readText(
     `${directory.blobPrefix}manifest.json`,
+    MAX_MANIFEST_BYTES,
   );
   if (!manifestText) return false;
   const manifest = parseManifest(manifestText);
@@ -176,6 +203,7 @@ async function syncDirectory(
   const playground = owner.kind === "playground";
   const transcript = await client.readText(
     `${directory.blobPrefix}transcript.jsonl`,
+    MAX_TRANSCRIPT_BYTES,
   );
   if (transcript === null) return false;
   const startedAt = new Date(manifest.started_utc);

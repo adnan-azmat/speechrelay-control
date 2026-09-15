@@ -19,13 +19,39 @@ const offline = () =>
 describe("dashboard requests", () => {
   it("never reports an unchecked store as confirmed empty history", async () => {
     expect(
-      await loadHistory(respond(200, { sessions: [], sync: "failed" })),
-    ).toEqual({ ok: true, sessions: [], complete: false });
+      await loadHistory(null, respond(200, { sessions: [], sync: "failed" })),
+    ).toEqual({
+      ok: true,
+      sessions: [],
+      complete: false,
+      nextCursor: null,
+    });
     expect(
-      await loadHistory(respond(200, { sessions: [], sync: "complete" })),
-    ).toEqual({ ok: true, sessions: [], complete: true });
-    expect(await loadHistory(offline())).toEqual({ ok: false });
-    expect(await loadHistory(respond(500))).toEqual({ ok: false });
+      await loadHistory(null, respond(200, { sessions: [], sync: "complete" })),
+    ).toEqual({
+      ok: true,
+      sessions: [],
+      complete: true,
+      nextCursor: null,
+    });
+    expect(await loadHistory(null, offline())).toEqual({ ok: false });
+    expect(await loadHistory(null, respond(500))).toEqual({ ok: false });
+  });
+
+  it("carries the opaque cursor forward instead of restarting the list", async () => {
+    const fetchImpl = respond(200, {
+      sessions: [],
+      sync: "complete",
+      next_cursor: "next-page",
+    });
+    expect(await loadHistory("first-page", fetchImpl)).toMatchObject({
+      ok: true,
+      nextCursor: "next-page",
+    });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/sessions?cursor=first-page",
+      undefined,
+    );
   });
 
   it("sends one delete for a double click and reports a rejected fetch as a failure", async () => {

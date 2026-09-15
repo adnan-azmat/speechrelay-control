@@ -6,6 +6,7 @@ import { GET as list } from "@/app/api/sessions/route";
 import { DELETE, GET as getOne } from "@/app/api/sessions/[sessionId]/route";
 import { GET as download } from "@/app/api/sessions/[sessionId]/download/route";
 import type { ContentBlobClient } from "@/lib/content-blob";
+import { encodeHistoryCursor } from "@/lib/sessions";
 import {
   accounts,
   contentDeletions,
@@ -166,7 +167,7 @@ async function seed() {
       deletedAt: new Date("2026-09-07T06:00:00.000Z"),
     },
   ]);
-  return { db, projectA };
+  return { db, projectA, organizationA };
 }
 
 describe("sessions routes", () => {
@@ -537,6 +538,149 @@ describe("sessions routes", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("history pagination", () => {
+    const NOW = new Date("2026-09-07T00:00:00.000Z");
+    const RETENTION = 604800;
+
+    async function page(token: string, cursor?: string) {
+      const path = cursor
+        ? `/api/sessions?cursor=${encodeURIComponent(cursor)}`
+        : "/api/sessions";
+      const response = await list(request(path, token));
+      const body = (await response.json()) as {
+        sessions: Array<{ session_id: string }>;
+        next_cursor: string | null;
+      };
+      return { status: response.status, ...body };
+    }
+
+    function storedRow({
+      sessionId,
+      surface,
+      startedAt,
+      projectId = null,
+    }: {
+      sessionId: string;
+      surface: string;
+      startedAt: Date;
+      projectId?: string | null;
+    }) {
+      return {
+        sessionId,
+        surface,
+        projectId,
+        keyId: "worker-key",
+        mode: "transcribe",
+        startedAt,
+        endedAt: new Date("2026-09-07T00:01:00.000Z"),
+        audioSeconds: 60,
+        retentionSeconds: RETENTION,
+        expiresAt: new Date("2026-09-14T00:00:00.000Z"),
+      };
+    }
+
+    it("fills a page with eligible rows and paginates equal timestamps without loss", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(NOW);
+      try {
+        const { db, projectA, organizationA } = await seed();
+        const [offProject] = await db
+          .insert(projects)
+          .values({
+            organizationId: organizationA.id,
+            name: "Off project",
+            slug: "off-project",
+            contentRetentionSeconds: 0,
+          })
+          .returning();
+        if (!offProject) throw new Error("seed off project");
+        // Newer than every eligible row, and all hidden by Off, so the old
+        // fetch-then-filter would have returned an empty first page.
+        await db.insert(storedSessions).values(
+          Array.from({ length: 120 }, (_, index) =>
+            storedRow({
+              sessionId: `expired-${index}`,
+              surface: "api",
+              projectId: offProject.id,
+              startedAt: new Date(NOW.valueOf() + (index + 1) * 60_000),
+            }),
+          ),
+        );
+        // All share one started_at, so page two can only be correct if the
+        // session_id tie-breaker is stable.
+        await db.insert(storedSessions).values(
+          Array.from({ length: 110 }, (_, index) =>
+            storedRow({
+              sessionId: `valid-${index}`,
+              surface: "api",
+              projectId: projectA.id,
+              startedAt: new Date("2026-09-06T00:00:00.000Z"),
+            }),
+          ),
+        );
+
+        const first = await page("token-a");
+        expect(first.status).toBe(200);
+        expect(first.sessions).toHaveLength(100);
+        expect(
+          first.sessions.some((s) => s.session_id.startsWith("expired-")),
+        ).toBe(false);
+        expect(first.next_cursor).not.toBeNull();
+
+        const second = await page("token-a", first.next_cursor ?? undefined);
+        expect(second.sessions).toHaveLength(12);
+        expect(second.next_cursor).toBeNull();
+
+        // 110 eligible rows plus the two seeded ones; nothing lost or repeated.
+        const combined = [...first.sessions, ...second.sessions].map(
+          (session) => session.session_id,
+        );
+        expect(combined).toHaveLength(112);
+        expect(new Set(combined).size).toBe(112);
+        expect(combined).toContain("a-playground");
+        expect(combined).toContain("a-project");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not widen access with a cursor that names another account's session", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(NOW);
+      try {
+        await seed();
+        const foreign = encodeHistoryCursor({
+          startedAt: new Date("2030-01-01T00:00:00.000Z"),
+          sessionId: "b-playground",
+        });
+        const result = await page("token-a", foreign);
+        expect(result.status).toBe(200);
+        expect(
+          result.sessions.map((session) => session.session_id).sort(),
+        ).toEqual(["a-playground", "a-project"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("rejects a malformed cursor", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(NOW);
+      try {
+        await seed();
+        const response = await list(
+          request("/api/sessions?cursor=not-a-cursor", "token-a"),
+        );
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({
+          error: { code: "bad_request", message: "Invalid cursor" },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe("audio download", () => {
