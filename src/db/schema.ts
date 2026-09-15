@@ -369,3 +369,14 @@ export const contentDeletions = pgTable(
     index("content_deletions_pending").on(t.completedAt, t.owner),
   ],
 );
+
+// Single-row cursor for the daily retention sweep's unsynced-content scan. The
+// per-run owner cap bounds work; rotating from the last owner keeps every owner
+// covered across runs instead of always rescanning the first batch.
+export const contentSweepState = pgTable("content_sweep_state", {
+  id: text("id").primaryKey(),
+  ownerCursor: text("owner_cursor").notNull().default(""),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

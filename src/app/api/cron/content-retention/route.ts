@@ -1,0 +1,34 @@
+import { timingSafeEqual } from "node:crypto";
+import { error } from "@/lib/http";
+import { runRetentionSweep } from "@/lib/retention-sweep";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+// Vercel Cron calls this once a day with `Authorization: Bearer $CRON_SECRET`.
+// An unset secret refuses every call, so deploying before the variable exists
+// is safe. The sweep is at-least-once; a failed run is retried tomorrow.
+export async function GET(request: Request) {
+  if (!authorized(request)) return error("unauthorized", "Unauthorized", 401);
+  try {
+    return Response.json(await runRetentionSweep());
+  } catch (cause) {
+    // The error type only: no secret, URL or blob name may reach the log.
+    console.error(
+      `retention_sweep.failed error=${cause instanceof Error ? cause.name : "unknown"}`,
+    );
+    return error("internal", "Retention sweep failed", 500);
+  }
+}
+
+function authorized(request: Request): boolean {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return false;
+  const header = request.headers.get("authorization");
+  if (!header) return false;
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const provided = Buffer.from(header);
+  return (
+    provided.length === expected.length && timingSafeEqual(provided, expected)
+  );
+}

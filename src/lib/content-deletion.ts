@@ -27,9 +27,29 @@ const MAX_INTENTS_PER_PASS = 20;
 
 export type ErasureStatus = { status: "pending" | "complete" };
 
+/** Records a durable deletion intent; call inside the hiding transaction. */
+export async function recordOwnerDeletion(
+  tx: Pick<Tx, "insert">,
+  owner: string,
+  sessionId: string,
+  now: Date,
+): Promise<number> {
+  const inserted = await tx
+    .insert(contentDeletions)
+    .values({
+      owner,
+      sessionId,
+      requestedAt: now,
+      settleAfter: new Date(now.valueOf() + LATE_UPLOAD_GRACE_MS),
+    })
+    .onConflictDoNothing()
+    .returning({ owner: contentDeletions.owner });
+  return inserted.length;
+}
+
 /** Records deletion of one session's blobs; call inside the tombstone transaction. */
 export async function recordSessionDeletion(
-  tx: Tx,
+  tx: Pick<Tx, "insert">,
   row: {
     sessionId: string;
     surface: string;
@@ -37,17 +57,13 @@ export async function recordSessionDeletion(
     projectId: string | null;
   },
   now: Date,
-) {
-  await tx
-    .insert(contentDeletions)
-    .values({
-      owner:
-        row.surface === "playground" ? row.keyId : (row.projectId ?? row.keyId),
-      sessionId: row.sessionId,
-      requestedAt: now,
-      settleAfter: new Date(now.valueOf() + LATE_UPLOAD_GRACE_MS),
-    })
-    .onConflictDoNothing();
+): Promise<number> {
+  return recordOwnerDeletion(
+    tx,
+    row.surface === "playground" ? row.keyId : (row.projectId ?? row.keyId),
+    row.sessionId,
+    now,
+  );
 }
 
 /**
@@ -181,16 +197,17 @@ export async function contentOwners(db: Db, userId: string) {
 }
 
 /** Runs pending deletions under the user's owners; failures stay pending. */
+/** Runs pending deletions under one user's owners; failures stay pending. */
 export async function retryContentDeletions(
   userId: string,
   client: ContentBlobClient | null = contentBlobClientFromEnv(),
   now = new Date(),
 ) {
-  if (!client) return;
+  if (!client) return { attempted: 0, failed: 0 };
   const db = getDb();
   const { keyIds, projectIds } = await contentOwners(db, userId);
   const owners = [...keyIds, ...projectIds];
-  if (owners.length === 0) return;
+  if (owners.length === 0) return { attempted: 0, failed: 0 };
   const intents = await db
     .select()
     .from(contentDeletions)
@@ -202,7 +219,41 @@ export async function retryContentDeletions(
     )
     .orderBy(asc(contentDeletions.requestedAt))
     .limit(MAX_INTENTS_PER_PASS);
+  return attemptIntents(client, intents, now);
+}
+
+/**
+ * Runs every pending deletion, oldest first, for the daily retention sweep.
+ * A time budget leaves the remainder durable for the next run.
+ */
+export async function retryAllContentDeletions(
+  client: ContentBlobClient,
+  now: Date,
+  limit: number,
+  deadline: number,
+) {
+  const db = getDb();
+  const intents = await db
+    .select()
+    .from(contentDeletions)
+    .where(isNull(contentDeletions.completedAt))
+    .orderBy(asc(contentDeletions.requestedAt))
+    .limit(limit);
+  return attemptIntents(client, intents, now, deadline);
+}
+
+async function attemptIntents(
+  client: ContentBlobClient,
+  intents: (typeof contentDeletions.$inferSelect)[],
+  now: Date,
+  deadline = Number.POSITIVE_INFINITY,
+) {
+  const db = getDb();
+  let attempted = 0;
+  let failed = 0;
   for (const intent of intents) {
+    if (Date.now() >= deadline) break;
+    attempted += 1;
     let completedAt: Date | null = null;
     try {
       const names = await listContent(client, intent.owner, intent.sessionId);
@@ -220,6 +271,7 @@ export async function retryContentDeletions(
         completedAt = now;
       }
     } catch (cause) {
+      failed += 1;
       // The error type only: blob names carry key ids.
       console.error(
         `content_delete.failed error=${cause instanceof Error ? cause.name : "unknown"}`,
@@ -241,6 +293,7 @@ export async function retryContentDeletions(
         ),
       );
   }
+  return { attempted, failed };
 }
 
 async function listContent(

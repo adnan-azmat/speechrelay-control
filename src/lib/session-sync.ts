@@ -229,7 +229,7 @@ async function syncDirectory(
   });
 }
 
-function parseManifest(value: string): Manifest | null {
+export function parseManifest(value: string): Manifest | null {
   try {
     const manifest = JSON.parse(value) as Partial<Manifest>;
     if (

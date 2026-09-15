@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/content-retention",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}
