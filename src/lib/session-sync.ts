@@ -25,6 +25,7 @@ type Owner = {
 
 type Manifest = {
   session_id: string;
+  surface: "playground" | "api";
   project_id: string | null;
   key_id: string;
   mode: string;
@@ -155,13 +156,17 @@ async function syncDirectory(
   if (!manifestText) return false;
   const manifest = parseManifest(manifestText);
   if (!manifest || manifest.session_id !== directory.sessionId) return false;
+  // The worker names the surface from the verified key record. A playground
+  // manifest also carries its organization's Playground project for usage,
+  // so project_id alone must never decide ownership (#103).
   if (
+    manifest.surface !== owner.kind ||
     (owner.kind === "api" && manifest.project_id !== owner.id) ||
-    (owner.kind === "playground" &&
-      (manifest.project_id !== null || manifest.key_id !== owner.id))
+    (owner.kind === "playground" && manifest.key_id !== owner.id)
   ) {
     return false;
   }
+  const playground = owner.kind === "playground";
   const transcript = await client.readText(
     `${directory.blobPrefix}transcript.jsonl`,
   );
@@ -174,12 +179,11 @@ async function syncDirectory(
     .insert(storedSessions)
     .values({
       sessionId: manifest.session_id,
-      surface: manifest.project_id === null ? "playground" : "api",
+      surface: owner.kind,
       keyId: manifest.key_id,
-      provider: manifest.project_id === null ? owner.provider : null,
-      providerAccountId:
-        manifest.project_id === null ? owner.providerAccountId : null,
-      projectId: manifest.project_id,
+      provider: playground ? owner.provider : null,
+      providerAccountId: playground ? owner.providerAccountId : null,
+      projectId: playground ? null : manifest.project_id,
       mode: manifest.mode,
       startedAt,
       endedAt,
@@ -202,6 +206,8 @@ function parseManifest(value: string): Manifest | null {
     const manifest = JSON.parse(value) as Partial<Manifest>;
     if (
       typeof manifest.session_id !== "string" ||
+      // Manifests before schema 2 carry no surface; never guess one.
+      (manifest.surface !== "playground" && manifest.surface !== "api") ||
       (manifest.project_id !== null &&
         typeof manifest.project_id !== "string") ||
       typeof manifest.key_id !== "string" ||

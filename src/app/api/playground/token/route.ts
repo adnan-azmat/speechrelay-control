@@ -115,7 +115,9 @@ export async function POST(request: Request) {
     quota_audio_seconds: access.config.audioSeconds,
     consumed_audio_seconds: 0,
     expires_at: expiresStamp,
-    scopes: "asr",
+    // surface_playground makes the worker store content under this key, not
+    // under project_id, which every organization member can list (#103).
+    scopes: "asr,surface_playground",
     project_id: null as string | null,
     salt,
     digest: digest(salt, issued.secret),

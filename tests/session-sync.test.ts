@@ -57,23 +57,32 @@ function request() {
   });
 }
 
+const contractExamples = (
+  JSON.parse(
+    readFileSync(
+      join(process.cwd(), "contracts", "v1", "speechrelay-contracts.json"),
+      "utf8",
+    ),
+  ) as {
+    examples: {
+      stored_transcript_lines: string[];
+      stored_playground_manifest: Record<string, unknown>;
+    };
+  }
+).examples;
+
+// Starts from the worker-recorded playground manifest, whose project_id is
+// deliberately non-null: playground keys carry one for usage (#103).
 function manifest(overrides: Record<string, unknown> = {}) {
   return JSON.stringify({
-    schema: 1,
+    ...contractExamples.stored_playground_manifest,
     session_id: "session-1",
-    request_id: "request-1",
-    project_id: null,
     key_id: "key-a",
-    principal_kind: "playground",
     mode: "transcribe",
-    sample_rate: 16000,
     retention_seconds: 604800,
-    audio_bytes: 1,
-    transcript_lines: 1,
     audio_seconds: 12.5,
     started_utc: "2026-09-07T00:00:00.000Z",
     ended_utc: "2026-09-07T00:00:12.500Z",
-    reason: "complete",
     ...overrides,
   });
 }
@@ -174,14 +183,7 @@ describe("session content sync", () => {
   it("downloads speaker text from worker-recorded lines after ingestion", async () => {
     // The pinned lines are produced by the worker's recorder (#102), so this
     // covers the stored format end to end rather than a hand-written mock.
-    const storedLines = (
-      JSON.parse(
-        readFileSync(
-          join(process.cwd(), "contracts", "v1", "speechrelay-contracts.json"),
-          "utf8",
-        ),
-      ) as { examples: { stored_transcript_lines: string[] } }
-    ).examples.stored_transcript_lines;
+    const storedLines = contractExamples.stored_transcript_lines;
     const storedJsonl = `${storedLines.join("\n")}\n`;
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
@@ -240,9 +242,9 @@ describe("session content sync", () => {
         "api-session",
         manifest({
           session_id: "api-session",
+          surface: "api",
           project_id: project.id,
           key_id: "api-key",
-          principal_kind: "api",
         }),
       ),
     );
@@ -253,6 +255,59 @@ describe("session content sync", () => {
       provider: null,
       providerAccountId: null,
     });
+  });
+
+  it("stores a playground session without its project", async () => {
+    const { db } = await seed();
+    await syncSessionsForUser(
+      "user-a",
+      clientFor("content/v1/7d/key-a/", "session-1"),
+    );
+    const [row] = await db.select().from(storedSessions);
+    expect(row).toMatchObject({
+      surface: "playground",
+      projectId: null,
+      provider: "github",
+      providerAccountId: "account-a",
+    });
+  });
+
+  it("rejects manifests the listed prefix does not own", async () => {
+    const { db, project } = await seed();
+    const keyPrefix = "content/v1/7d/key-a/";
+    const projectPrefix = `content/v1/7d/${project.id}/`;
+    const cases: Array<[string, string, Record<string, unknown>]> = [
+      // A playground recording under an organization project would otherwise
+      // be listed by every member of that organization.
+      [projectPrefix, "playground-in-project", { project_id: project.id }],
+      [keyPrefix, "other-account", { key_id: "key-b" }],
+      [keyPrefix, "api-in-key", { surface: "api" }],
+      [keyPrefix, "no-surface", { surface: undefined }],
+    ];
+    const client = new FakeContentBlobClient(
+      new Map(
+        [keyPrefix, projectPrefix].map((prefix) => [
+          prefix,
+          cases
+            .filter(([listed]) => listed === prefix)
+            .map(([, sessionId]) => ({
+              sessionId,
+              blobPrefix: `${prefix}${sessionId}/`,
+            })),
+        ]),
+      ),
+      new Map(
+        cases.flatMap(([prefix, sessionId, overrides]) => [
+          [
+            `${prefix}${sessionId}/manifest.json`,
+            manifest({ session_id: sessionId, ...overrides }),
+          ],
+          [`${prefix}${sessionId}/transcript.jsonl`, '{"text":"hello"}'],
+        ]),
+      ),
+    );
+    await syncSessionsForUser("user-a", client);
+    expect(await db.select().from(storedSessions)).toHaveLength(0);
   });
 
   it("never fetches another account's key prefix", async () => {

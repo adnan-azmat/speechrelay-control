@@ -170,7 +170,7 @@ describe("playground token route", () => {
     )[0];
     expect(record).toEqual(
       expect.objectContaining({
-        scopes: "asr",
+        scopes: "asr,surface_playground",
         quota_audio_seconds: 321,
         expires_at: body.expires_at,
       }),

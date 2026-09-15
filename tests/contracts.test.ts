@@ -35,7 +35,7 @@ const requiredTokenFields = [
 
 function assertTokenRecordContract(record: Record<string, unknown>) {
   expect(Object.keys(record).sort()).toEqual([...requiredTokenFields].sort());
-  expect(record.scopes).toBe("asr");
+  expect(record.scopes).toBe("asr,surface_playground");
 }
 
 function assertPlaygroundEntitlementPolicy(value: Record<string, unknown>) {
@@ -43,7 +43,7 @@ function assertPlaygroundEntitlementPolicy(value: Record<string, unknown>) {
     allowed_modes: ["mt_asr"],
     audio_seconds_per_grant: 300,
     grants_per_day: 5,
-    issued_scopes: ["asr", "mode_mt", "speakers_2"],
+    issued_scopes: ["asr", "mode_mt", "speakers_2", "surface_playground"],
     lifetime_audio_seconds: 3600,
     max_expected_speakers: 2,
     scope: "asr",
@@ -75,6 +75,8 @@ function deriveIssuedScopes(value: Record<string, unknown>) {
     ...modeScopes,
     `speakers_${max_expected_speakers}`,
     ...(store_content ? ["store_content"] : []),
+    // Every grant this policy issues is a playground grant (#103).
+    "surface_playground",
   ];
 }
 
