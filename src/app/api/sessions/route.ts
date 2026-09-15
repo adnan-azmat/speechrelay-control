@@ -8,6 +8,9 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   const user = await getSessionUser(request);
   if (!user) return error("unauthorized", "Sign in required", 401);
-  await syncSessionsForUser(user.id);
-  return Response.json({ sessions: await listSessions(user.id) });
+  const sync = await syncSessionsForUser(user.id);
+  return Response.json({
+    sessions: await listSessions(user.id),
+    sync: sync.status,
+  });
 }

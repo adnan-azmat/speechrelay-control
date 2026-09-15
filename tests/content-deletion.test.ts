@@ -253,7 +253,10 @@ describe("content deletion", () => {
     // the deletion attempt during that sync fails.
     store.put("content/v1/7d/key-a/late/", manifest("late", "key-a"));
     store.deletesBeforeFailure = 0;
-    expect(await syncSessionsForUser("user-a", store)).toEqual({ inserted: 0 });
+    expect(await syncSessionsForUser("user-a", store)).toEqual({
+      status: "complete",
+      inserted: 0,
+    });
     store.deletesBeforeFailure = Infinity;
     expect(await playgroundErasureStatus("user-a")).toEqual({
       status: "pending",

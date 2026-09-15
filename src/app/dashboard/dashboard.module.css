@@ -1,0 +1,19 @@
+/* Session rows carry several actions; on a narrow screen the table scrolls
+   inside its own box instead of widening the page. */
+.tableScroll {
+  overflow-x: auto;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.transcript {
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { RETENTION_CHOICES, type RetentionSeconds } from "@/lib/retention";
+import { saveRetention } from "./requests";
 
 type Project = { id: string; name: string };
 type Settings = {
@@ -16,6 +17,10 @@ function label(seconds: RetentionSeconds) {
 export function RetentionPanel({ projects }: { projects: Project[] }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState("");
+  // One save at a time: a second change while one is in flight could land out
+  // of order and leave the screen showing a value that was not persisted.
+  const [saving, setSaving] = useState(false);
 
   // State is set from the request's callback rather than in the effect body,
   // and the flag drops a response that lands after unmount.
@@ -48,30 +53,37 @@ export function RetentionPanel({ projects }: { projects: Project[] }) {
     projectId?: string,
   ) {
     setError(null);
-    const response = await fetch("/api/settings/retention", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        surface,
-        project_id: projectId,
-        retention_seconds: seconds,
-      }),
-    });
-    if (!response.ok || !settings) {
-      setError("Unable to save retention setting");
+    setStatus("Saving retention setting…");
+    setSaving(true);
+    const persisted = await saveRetention(
+      surface === "playground"
+        ? { surface, retention_seconds: seconds }
+        : { surface, project_id: projectId ?? "", retention_seconds: seconds },
+    );
+    setSaving(false);
+    if (persisted === null) {
+      // The select stays on the stored value, which is still in effect.
+      setStatus("");
+      setError(
+        "Unable to save retention setting. The previous value is unchanged.",
+      );
       return;
     }
-    setSettings({
-      playground_retention_seconds:
-        surface === "playground"
-          ? seconds
-          : settings.playground_retention_seconds,
-      projects: settings.projects.map((project) =>
-        project.project_id === projectId
-          ? { ...project, retention_seconds: seconds }
-          : project,
-      ),
-    });
+    setStatus("Retention setting saved.");
+    setSettings(
+      (current) =>
+        current && {
+          playground_retention_seconds:
+            surface === "playground"
+              ? persisted
+              : current.playground_retention_seconds,
+          projects: current.projects.map((project) =>
+            project.project_id === projectId
+              ? { ...project, retention_seconds: persisted }
+              : project,
+          ),
+        },
+    );
   }
 
   function options(
@@ -81,6 +93,7 @@ export function RetentionPanel({ projects }: { projects: Project[] }) {
     return (
       <select
         value={value}
+        disabled={saving}
         onChange={(event) =>
           onChange(Number(event.target.value) as RetentionSeconds)
         }
@@ -106,6 +119,9 @@ export function RetentionPanel({ projects }: { projects: Project[] }) {
       <p>
         Lowering this applies to sessions already stored and raising it does
         not.
+      </p>
+      <p role="status" aria-live="polite">
+        {settings ? status : error ? "" : "Loading retention settings…"}
       </p>
       {error ? <p role="alert">{error}</p> : null}
       {settings ? (

@@ -36,11 +36,18 @@ type Manifest = {
   retention_seconds: number;
 };
 
+// Only "complete" means storage was checked; an empty history after any other
+// status must not be presented as "no stored sessions".
+export type SyncResult = {
+  status: "complete" | "unconfigured" | "failed";
+  inserted: number;
+};
+
 export async function syncSessionsForUser(
   userId: string,
   client: ContentBlobClient | null = contentBlobClientFromEnv(),
-): Promise<{ inserted: number }> {
-  if (!client) return { inserted: 0 };
+): Promise<SyncResult> {
+  if (!client) return { status: "unconfigured", inserted: 0 };
   try {
     const db = getDb();
     await retryContentDeletions(userId, client);
@@ -131,7 +138,7 @@ export async function syncSessionsForUser(
         ),
       8,
     );
-    return { inserted: inserts.filter(Boolean).length };
+    return { status: "complete", inserted: inserts.filter(Boolean).length };
   } catch (cause) {
     // Azure is optional: history remains available when content sync is down.
     // The error TYPE only. A blob path carries a key_id and an exception
@@ -140,7 +147,7 @@ export async function syncSessionsForUser(
     console.error(
       `content_sync.failed error=${cause instanceof Error ? cause.name : "unknown"}`,
     );
-    return { inserted: 0 };
+    return { status: "failed", inserted: 0 };
   }
 }
 

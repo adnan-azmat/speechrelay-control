@@ -422,7 +422,7 @@ describe("session content sync", () => {
         retentionSeconds: 604800,
         expiresAt: new Date("2026-09-14T00:00:00.000Z"),
       });
-      await syncSessionsForUser("user-a", {
+      const outage = await syncSessionsForUser("user-a", {
         listSessionDirectories: async () => {
           throw new Error("Azure unavailable");
         },
@@ -431,9 +431,13 @@ describe("session content sync", () => {
         deleteBlob: async () => {},
         signReadUrl: async () => "",
       });
+      expect(outage).toEqual({ status: "failed", inserted: 0 });
+      // No blob client is configured here, which is not a confirmed sync either.
       const response = await list(request());
       expect(response.status).toBe(200);
-      expect((await response.json()).sessions).toHaveLength(1);
+      const body = await response.json();
+      expect(body.sessions).toHaveLength(1);
+      expect(body.sync).toBe("unconfigured");
     } finally {
       vi.useRealTimers();
     }
@@ -441,7 +445,10 @@ describe("session content sync", () => {
 
   it("is a no-op without content configuration and GET behaves as before", async () => {
     const { db } = await seed();
-    expect(await syncSessionsForUser("user-a")).toEqual({ inserted: 0 });
+    expect(await syncSessionsForUser("user-a")).toEqual({
+      status: "unconfigured",
+      inserted: 0,
+    });
     expect(await db.select().from(storedSessions)).toHaveLength(0);
     expect((await list(request())).status).toBe(200);
   });
