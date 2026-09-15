@@ -343,3 +343,29 @@ export const storedSessions = pgTable(
     ),
   ],
 );
+
+// Durable intent to physically delete blob content, written in the same
+// transaction that hides the content and before any Azure call, so a failed or
+// interrupted deletion is retried rather than forgotten (#104). session_id ''
+// means every session under the owner prefix (account-content erasure).
+//
+// A row is complete only when a pass at or after settle_after finds nothing
+// left under the prefix: a worker can still upload a session that was in flight
+// when deletion was requested. Rows are kept after completion so session sync
+// never re-lists an erased owner.
+export const contentDeletions = pgTable(
+  "content_deletions",
+  {
+    owner: text("owner").notNull(),
+    sessionId: text("session_id").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
+    settleAfter: timestamp("settle_after", { withTimezone: true }).notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    attempts: integer("attempts").notNull().default(0),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.owner, t.sessionId] }),
+    index("content_deletions_pending").on(t.completedAt, t.owner),
+  ],
+);

@@ -49,6 +49,12 @@ class FakeContentBlobClient implements ContentBlobClient {
     this.reads.push(blobName);
     return this.texts.get(blobName) ?? null;
   }
+
+  async listBlobNames() {
+    return [];
+  }
+
+  async deleteBlob() {}
 }
 
 function request() {
@@ -417,6 +423,8 @@ describe("session content sync", () => {
           throw new Error("Azure unavailable");
         },
         readText: async () => null,
+        listBlobNames: async () => [],
+        deleteBlob: async () => {},
       });
       const response = await list(request());
       expect(response.status).toBe(200);

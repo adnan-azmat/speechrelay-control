@@ -7,6 +7,14 @@ import {
   projects,
   storedSessions,
 } from "@/db/schema";
+import {
+  contentBlobClientFromEnv,
+  type ContentBlobClient,
+} from "@/lib/content-blob";
+import {
+  recordSessionDeletion,
+  retryContentDeletions,
+} from "@/lib/content-deletion";
 import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
 import {
   API_DEFAULT_RETENTION_SECONDS,
@@ -112,27 +120,38 @@ export async function getSessionTranscript(userId: string, sessionId: string) {
     : null;
 }
 
-export async function deleteSession(userId: string, sessionId: string) {
+export async function deleteSession(
+  userId: string,
+  sessionId: string,
+  client: ContentBlobClient | null = contentBlobClientFromEnv(),
+) {
   const db = getDb();
   const visible = await findSession(userId, sessionId, true);
   if (!visible) return null;
+  const owned = await ownershipPredicate(userId);
+  const now = new Date();
   // Do not filter deletedAt: a second delete must not become an existence oracle.
-  // Clearing audioBlobPath records deletion intent; this app cannot reach blob storage.
-  const rows = await db
-    .update(storedSessions)
-    .set({
-      deletedAt: sql`coalesce(${storedSessions.deletedAt}, ${new Date()})`,
-      transcriptJsonl: null,
-      audioBlobPath: null,
-    })
-    .where(
-      and(
-        eq(storedSessions.sessionId, sessionId),
-        await ownershipPredicate(userId),
-      ),
-    )
-    .returning({ session_id: storedSessions.sessionId });
-  return rows[0] ?? null;
+  const row = await db.transaction(async (tx) => {
+    const [deleted] = await tx
+      .update(storedSessions)
+      .set({
+        deletedAt: sql`coalesce(${storedSessions.deletedAt}, ${now})`,
+        transcriptJsonl: null,
+        audioBlobPath: null,
+      })
+      .where(and(eq(storedSessions.sessionId, sessionId), owned))
+      .returning({
+        sessionId: storedSessions.sessionId,
+        surface: storedSessions.surface,
+        keyId: storedSessions.keyId,
+        projectId: storedSessions.projectId,
+      });
+    if (deleted) await recordSessionDeletion(tx, deleted, now);
+    return deleted;
+  });
+  if (!row) return null;
+  await retryContentDeletions(userId, client, now);
+  return { session_id: row.sessionId };
 }
 
 type SessionWithRetention = {

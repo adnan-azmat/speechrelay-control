@@ -78,6 +78,13 @@
       "when": 1788766872915,
       "tag": "0010_white_gauntlet",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1789455258397,
+      "tag": "0011_content_deletions",
+      "breakpoints": true
     }
   ]
 }

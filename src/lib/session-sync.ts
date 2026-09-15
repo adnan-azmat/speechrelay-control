@@ -1,20 +1,21 @@
-import { and, eq, gte, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import {
-  memberships,
+  contentDeletions,
   playgroundGrants,
-  projects,
   storedSessions,
 } from "@/db/schema";
 import {
+  CONTENT_TIERS,
   contentBlobClientFromEnv,
+  contentPrefix,
+  quoteSegment,
   type ContentBlobClient,
   type SessionBlobDirectory,
 } from "@/lib/content-blob";
-import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
+import { contentOwners, retryContentDeletions } from "@/lib/content-deletion";
 
 const MAX_RETENTION_SECONDS = 7776000;
-const TIERS = ["7d", "30d", "90d"];
 
 type Owner = {
   kind: "api" | "playground";
@@ -42,54 +43,53 @@ export async function syncSessionsForUser(
   if (!client) return { inserted: 0 };
   try {
     const db = getDb();
-    const account = await resolvePlaygroundAccount(db, userId);
+    await retryContentDeletions(userId, client);
+    const { account, grants, projectIds } = await contentOwners(db, userId);
     // Storage's 90-day retention cap means an older grant's blobs are gone.
-    const cutoff = new Date(Date.now() - MAX_RETENTION_SECONDS * 1000);
-    const [grants, memberProjects] = await Promise.all([
-      account
-        ? db
-            .select({ keyId: playgroundGrants.keyId })
-            .from(playgroundGrants)
-            .where(
-              and(
-                eq(playgroundGrants.provider, account.provider),
-                eq(
-                  playgroundGrants.providerAccountId,
-                  account.providerAccountId,
+    const cutoff = Date.now() - MAX_RETENTION_SECONDS * 1000;
+    // An erased key is never listed again, so content still awaiting deletion
+    // (including a late upload) cannot be materialised into history.
+    const erased = new Set(
+      grants.length === 0
+        ? []
+        : (
+            await db
+              .select({ owner: contentDeletions.owner })
+              .from(contentDeletions)
+              .where(
+                and(
+                  eq(contentDeletions.sessionId, ""),
+                  inArray(
+                    contentDeletions.owner,
+                    grants.map((grant) => grant.keyId),
+                  ),
                 ),
-                gte(playgroundGrants.grantedAt, cutoff),
-              ),
-            )
-        : [],
-      db
-        .select({ id: projects.id })
-        .from(projects)
-        .innerJoin(
-          memberships,
-          and(
-            eq(memberships.organizationId, projects.organizationId),
-            eq(memberships.userId, userId),
-          ),
-        ),
-    ]);
+              )
+          ).map((row) => row.owner),
+    );
     const owners: Owner[] = [
-      ...grants.map((grant) => ({
-        kind: "playground" as const,
-        id: grant.keyId,
-        provider: account?.provider ?? null,
-        providerAccountId: account?.providerAccountId ?? null,
-      })),
-      ...memberProjects.map((project) => ({
+      ...grants
+        .filter(
+          (grant) =>
+            grant.grantedAt.valueOf() >= cutoff && !erased.has(grant.keyId),
+        )
+        .map((grant) => ({
+          kind: "playground" as const,
+          id: grant.keyId,
+          provider: account?.provider ?? null,
+          providerAccountId: account?.providerAccountId ?? null,
+        })),
+      ...projectIds.map((id) => ({
         kind: "api" as const,
-        id: project.id,
+        id,
         provider: null,
         providerAccountId: null,
       })),
     ];
-    const prefix = process.env.AZURE_CONTENT_PREFIX || "content/v1";
+    const prefix = contentPrefix();
     const directories = await mapConcurrent(
       owners.flatMap((owner) =>
-        TIERS.map((tier) => async () => ({
+        CONTENT_TIERS.map((tier) => async () => ({
           owner,
           directories: await client.listSessionDirectories(
             `${prefix}/${tier}/${quoteSegment(owner.id)}/`,
@@ -175,30 +175,51 @@ async function syncDirectory(
   const endedAt = new Date(manifest.ended_utc);
   if (Number.isNaN(startedAt.valueOf()) || Number.isNaN(endedAt.valueOf()))
     return false;
-  const rows = await db
-    .insert(storedSessions)
-    .values({
-      sessionId: manifest.session_id,
-      surface: owner.kind,
-      keyId: manifest.key_id,
-      provider: playground ? owner.provider : null,
-      providerAccountId: playground ? owner.providerAccountId : null,
-      projectId: playground ? null : manifest.project_id,
-      mode: manifest.mode,
-      startedAt,
-      endedAt,
-      audioSeconds: manifest.audio_seconds,
-      audioBlobPath: `${directory.blobPrefix}audio.wav`,
-      transcriptJsonl: transcript,
-      retentionSeconds: manifest.retention_seconds,
-      expiresAt: new Date(
-        startedAt.valueOf() + manifest.retention_seconds * 1000,
-      ),
-    })
-    // A conflict must not resurrect content whose deletion the user requested.
-    .onConflictDoNothing({ target: storedSessions.sessionId })
-    .returning({ sessionId: storedSessions.sessionId });
-  return rows.length === 1;
+  return db.transaction(async (tx) => {
+    if (playground) {
+      // Erasure locks the same grant row before tombstoning, so this check sees
+      // an erasure that committed after this sync listed the prefix.
+      const [grant] = await tx
+        .select({ keyId: playgroundGrants.keyId })
+        .from(playgroundGrants)
+        .where(eq(playgroundGrants.keyId, owner.id))
+        .for("share");
+      const [erased] = await tx
+        .select({ owner: contentDeletions.owner })
+        .from(contentDeletions)
+        .where(
+          and(
+            eq(contentDeletions.owner, owner.id),
+            eq(contentDeletions.sessionId, ""),
+          ),
+        );
+      if (!grant || erased) return false;
+    }
+    const rows = await tx
+      .insert(storedSessions)
+      .values({
+        sessionId: manifest.session_id,
+        surface: owner.kind,
+        keyId: manifest.key_id,
+        provider: playground ? owner.provider : null,
+        providerAccountId: playground ? owner.providerAccountId : null,
+        projectId: playground ? null : manifest.project_id,
+        mode: manifest.mode,
+        startedAt,
+        endedAt,
+        audioSeconds: manifest.audio_seconds,
+        audioBlobPath: `${directory.blobPrefix}audio.wav`,
+        transcriptJsonl: transcript,
+        retentionSeconds: manifest.retention_seconds,
+        expiresAt: new Date(
+          startedAt.valueOf() + manifest.retention_seconds * 1000,
+        ),
+      })
+      // A conflict must not resurrect content whose deletion the user requested.
+      .onConflictDoNothing({ target: storedSessions.sessionId })
+      .returning({ sessionId: storedSessions.sessionId });
+    return rows.length === 1;
+  });
 }
 
 function parseManifest(value: string): Manifest | null {
@@ -222,13 +243,6 @@ function parseManifest(value: string): Manifest | null {
   } catch {
     return null;
   }
-}
-
-function quoteSegment(value: string) {
-  return encodeURIComponent(value).replace(
-    /[!'()*]/g,
-    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
 }
 
 async function mapConcurrent<T>(tasks: Array<() => Promise<T>>, limit: number) {

@@ -3,11 +3,31 @@ import { BlobServiceClient } from "@azure/storage-blob";
 
 export type SessionBlobDirectory = { sessionId: string; blobPrefix: string };
 
+// Mirrors dicon_serve content_ship.TIERS and session_blob_prefix: content lives
+// at `<prefix>/<tier>/<owner>/<session>/`, owner being the key id for playground
+// content and the project id for API content.
+export const CONTENT_TIERS = ["7d", "30d", "90d"];
+
+export function contentPrefix() {
+  return process.env.AZURE_CONTENT_PREFIX || "content/v1";
+}
+
+export function quoteSegment(value: string) {
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
 export interface ContentBlobClient {
   /** Session directories directly under one `content/v1/<tier>/<owner>/` prefix. */
   listSessionDirectories(prefix: string): Promise<SessionBlobDirectory[]>;
   /** UTF-8 text of one blob, or null when it does not exist. */
   readText(blobName: string): Promise<string | null>;
+  /** Every blob name under a prefix, at any depth. */
+  listBlobNames(prefix: string): Promise<string[]>;
+  /** Deletes a blob and its snapshots; a missing blob is not an error. */
+  deleteBlob(blobName: string): Promise<void>;
 }
 
 /** The Azure-backed client, or null when the five variables are not all set. */
@@ -57,6 +77,18 @@ export function contentBlobClientFromEnv(): ContentBlobClient | null {
       const blob = container.getBlobClient(blobName);
       if (!(await blob.exists())) return null;
       return (await blob.downloadToBuffer()).toString("utf8");
+    },
+    async listBlobNames(prefix) {
+      const names: string[] = [];
+      for await (const blob of container.listBlobsFlat({ prefix })) {
+        names.push(blob.name);
+      }
+      return names;
+    },
+    async deleteBlob(blobName) {
+      await container
+        .getBlobClient(blobName)
+        .deleteIfExists({ deleteSnapshots: "include" });
     },
   };
 }
