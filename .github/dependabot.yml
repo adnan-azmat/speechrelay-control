@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Dependencies are pinned exactly and upgraded deliberately, so routine
+    # version-update PRs are off. Security updates ignore this limit; they need
+    # Dependabot security updates enabled in the repository settings.
+    open-pull-requests-limit: 0
+    groups:
+      security:
+        applies-to: security-updates
+        patterns:
+          - "*"
