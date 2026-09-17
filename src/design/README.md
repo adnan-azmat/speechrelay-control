@@ -1,5 +1,7 @@
 # SpeechRelay design system
 
+This file is the mechanics: supplier, vendoring, pins. What the design should look like and why is in `DESIGN_PRINCIPLES.md` next to it, which is required reading before front-end work in any of the five repositories.
+
 The supplier of this directory is `speechrelay-www`. The copies in `speechrelay-control`, `speechrelay-play`, `speechrelay-docs` and `speechrelay-status` are vendored from it byte-for-byte: change the design system in `speechrelay-www` first, commit it there, then update each consumer. The five public apps are separate repositories and separate Vercel projects, there is no private package registry, and publishing a public npm package is an outward-facing action that has not been authorised, which is why the files are copied rather than imported.
 
 `manifest.json` is not copied. In each repository it records the file hashes and, under `supplier.revision`, the supplier commit that copy was taken from (`null` in the supplier itself). `tests/design-system.test.ts` checks the local files against it offline. Only a comparison with the supplier shows that a copy still matches it, so in a consumer run `node scripts/vendor-pin.mjs check --supplier ../speechrelay-www`, and adopt a newer supplier commit with `node scripts/vendor-pin.mjs update --supplier ../speechrelay-www`. In the supplier, run `node scripts/vendor-pin.mjs rehash` after changing a file here.

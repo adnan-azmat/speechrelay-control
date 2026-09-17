@@ -180,6 +180,12 @@ tracked centrally (#90); do not add a suite outside that issue.
    node scripts/vendor-pin.mjs update --supplier ../speechrelay-www
    ```
 
+7. **Read `src/design/DESIGN_PRINCIPLES.md` before any front-end work here.**
+   It is the standard every UI or UX change is reviewed against — the hard
+   invariants, typography, colour, spacing, motion, interface writing and the
+   accessibility floor — and it is required, not background reading. Like the
+   rest of `src/design/`, it is changed in `speechrelay-www` and re-pinned here.
+
 ## Decided architecture (settled with the owner 2026-08-25 — do not re-litigate)
 
 - **Customer auth: Auth.js (NextAuth v5)**, GitHub + Google OAuth, **database

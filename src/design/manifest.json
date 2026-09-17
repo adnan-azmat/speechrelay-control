@@ -1,11 +1,12 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "484f18d7bf91c4fbab405f56d7080cc4ba46f6f9"
+    "revision": "fd52d12c27c18c7077cad6c46506c93d28f6274d"
   },
   "revision": "2026-09-14.1",
   "files": {
-    "README.md": "40206fb9d5a13f2f67ab37a6729cd1f984b91292ff447f09ca1bd8753be558c0",
+    "DESIGN_PRINCIPLES.md": "5c8a093037268a19153095a73055f02db525ccd12cb80ee6cab237aca197b01a",
+    "README.md": "179cf049ce8aa7f3ac8e77a8e8101a55c0d6f8b3d11f89dc0e28e21e0c58ac63",
     "base.css": "9cb0cd3ae45ad4300e0f02d10b3b884ad640560d1702104d6c424bfed1cf6abe",
     "site-chrome.module.css": "9209ffa2bca5cab6c21061ab34c584af793ba61344214f07f5976713217a4c96",
     "site-chrome.tsx": "06c6062443bdd0675a9229e6ed521f4cbfcac9aeb2a64ff0c1adc0f064c0e41b",
