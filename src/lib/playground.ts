@@ -70,6 +70,31 @@ export function playgroundExpiresAt(now: Date, ttlSeconds: number): Date {
   return new Date(now.getTime() + ttlSeconds * 1000);
 }
 
+/**
+ * Auth.js `callbacks.redirect`: where sign-in and sign-out may send the browser.
+ *
+ * Auth.js's default allows only this app's origin. The one addition is the
+ * exact configured playground origin, so signing out from the playground can
+ * return there. Anything else, including hosts that merely start with the
+ * playground's name, falls back to this app.
+ */
+export function allowedRedirect(
+  url: string,
+  baseUrl: string,
+  playgroundOrigin: string | undefined,
+): string {
+  if (url.startsWith("/")) return `${baseUrl}${url}`;
+  try {
+    const target = new URL(url).origin;
+    if (target === baseUrl) return url;
+    if (playgroundOrigin && target === new URL(playgroundOrigin).origin)
+      return url;
+  } catch {
+    // An unparseable URL or origin is not on the allowlist.
+  }
+  return baseUrl;
+}
+
 export function playgroundCorsHeaders(origin: string): Headers {
   return new Headers({
     "Access-Control-Allow-Origin": origin,

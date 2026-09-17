@@ -39,6 +39,12 @@ export default async function DashboardPage({
   return (
     <>
       <h1>{TITLE}</h1>
+      {process.env.PLAYGROUND_ORIGIN ? (
+        <p>
+          Your account also unlocks the free playground.{" "}
+          <a href={process.env.PLAYGROUND_ORIGIN}>Open the playground</a>
+        </p>
+      ) : null}
       <nav aria-label="Organizations">
         <h2>Organization</h2>
         {organizations.map((org) => (

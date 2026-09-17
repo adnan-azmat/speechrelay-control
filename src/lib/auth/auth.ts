@@ -4,6 +4,7 @@ import Google from "next-auth/providers/google";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { getDb } from "@/db/client";
 import { accounts, sessions, users, verificationTokens } from "@/db/schema";
+import { allowedRedirect } from "@/lib/playground";
 import { createUser } from "./provision";
 
 export { createUser, provisionUser } from "./provision";
@@ -36,6 +37,10 @@ export const { handlers, auth } = NextAuth({
         ]
       : []),
   ],
+  callbacks: {
+    redirect: ({ url, baseUrl }) =>
+      allowedRedirect(url, baseUrl, process.env.PLAYGROUND_ORIGIN),
+  },
   events: {
     createUser,
   },

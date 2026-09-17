@@ -41,3 +41,6 @@ It is sha-pinned and differs from `keystore.py` at byte 1 by design (the pin cov
 
 **Pages export their full title from `pageTitle()`; the root layout has no `title.template`.**
 A template would append the site name a second time, and `tests/titles.test.ts` reads each page's `metadata.title` as the rendered title (#128).
+
+**Auth.js remembers the last `callbackUrl` in a cookie and reuses it when a later request names none.**
+After a playground sign-in, a bare `/api/auth/signin` link would send the visitor to the playground. Every sign-in link names its own `callbackUrl`; sign-out's destination also comes from that cookie, set by the GET page. Cross-origin targets pass only through `allowedRedirect` in `src/lib/playground.ts` (#130).

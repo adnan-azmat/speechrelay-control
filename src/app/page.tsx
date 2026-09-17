@@ -7,7 +7,9 @@ export default async function Page() {
     <>
       <h1>SpeechRelay Control</h1>
       <p>
-        <Link href="/api/auth/signin">Sign in</Link>
+        {/* An explicit callback: Auth.js otherwise reuses the callback cookie
+            left by an earlier playground sign-in and sends the visitor there. */}
+        <Link href="/api/auth/signin?callbackUrl=%2Fdashboard">Sign in</Link>
       </p>
     </>
   );
