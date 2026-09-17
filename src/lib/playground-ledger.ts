@@ -85,13 +85,22 @@ export async function reconcileLedger(
     const settled = Math.max(grant.settledAudioSeconds, observed);
     const outstanding =
       grant.state !== "settled" &&
+      grant.state !== "released" &&
       grant.expiresAt !== null &&
       grant.expiresAt > now;
     if (outstanding) {
       reserved += Math.max(0, (grant.quotaAudioSeconds ?? 0) - settled);
     }
-    const state =
-      outstanding || grant.state === "settled" ? grant.state : "settled";
+    // A grant that ends with no audio (the fleet refused or never ran the
+    // session) is released and does not count toward the daily limit (#154).
+    // A worker session can outlive its token and write usage up to one
+    // write-back interval later, so the state is re-derived on every pass: a
+    // released grant that later shows audio becomes settled and counts again.
+    const state = outstanding
+      ? grant.state
+      : settled > 0
+        ? "settled"
+        : "released";
     if (settled !== grant.settledAudioSeconds || state !== grant.state) {
       await db
         .update(playgroundGrants)

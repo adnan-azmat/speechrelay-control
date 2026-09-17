@@ -528,7 +528,7 @@ describe("playground lifetime ledger", () => {
       charged: 0,
     });
     expect((await db.select().from(playgroundGrants))[0]?.state).toBe(
-      "settled",
+      "released",
     );
     expect(await reconcileLedger(db, ACCOUNT, NOW)).toEqual({
       settled: 0,
@@ -627,6 +627,65 @@ describe("playground lifetime ledger", () => {
       },
     });
     expect(await db.select().from(apiKeys)).toEqual([]);
+  });
+
+  describe("a refused session is free (#154)", () => {
+    async function expire(db: Awaited<ReturnType<typeof seed>>["db"]) {
+      await db
+        .update(playgroundGrants)
+        .set({ expiresAt: new Date(Date.now() - 1000) });
+    }
+
+    it("frees a grant that expires with no audio, but not before it expires", async () => {
+      const { db } = await seed();
+      await enableStore();
+      process.env.PLAYGROUND_GRANTS_PER_DAY = "1";
+      await issueGrant();
+      // #87: while the token is still usable, reloading gets no second one.
+      expect((await POST(request()))!.status).toBe(429);
+      await expire(db);
+      await issueGrant();
+      expect((await POST(request()))!.status).toBe(429);
+      expect(
+        (await db.select().from(playgroundGrants)).map((g) => g.state).sort(),
+      ).toEqual(["active", "released"]);
+    });
+
+    it("still charges a session that transcribed audio", async () => {
+      const { db } = await seed();
+      await enableStore();
+      process.env.PLAYGROUND_GRANTS_PER_DAY = "1";
+      const keyId = await issueGrant();
+      await observe(keyId, 4.5);
+      await expire(db);
+      expect((await POST(request()))!.status).toBe(429);
+      expect((await db.select().from(playgroundGrants))[0]?.state).toBe(
+        "settled",
+      );
+    });
+
+    it("counts a released grant again when usage is written after expiry", async () => {
+      const { db } = await seed();
+      await enableStore();
+      process.env.PLAYGROUND_GRANTS_PER_DAY = "2";
+      const keyId = await issueGrant();
+      await expire(db);
+      expect(await reconcileLedger(db, ACCOUNT, new Date())).toMatchObject({
+        settled: 0,
+      });
+      // The worker's periodic write-back lands after the token expired.
+      await observe(keyId, 30);
+      await issueGrant();
+      expect((await POST(request()))!.status).toBe(429);
+      const states = await db
+        .select({
+          keyId: playgroundGrants.keyId,
+          state: playgroundGrants.state,
+        })
+        .from(playgroundGrants)
+        .where(eq(playgroundGrants.keyId, keyId));
+      expect(states[0]?.state).toBe("settled");
+    });
   });
 
   it("computes remaining seconds without going negative", () => {

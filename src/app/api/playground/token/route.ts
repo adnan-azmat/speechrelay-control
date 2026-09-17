@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, count, eq, gt } from "drizzle-orm";
+import { and, count, eq, gt, isNull, ne, or } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { apiKeys, memberships, playgroundGrants, projects } from "@/db/schema";
 import { error } from "@/lib/http";
@@ -168,16 +168,26 @@ export async function POST(request: Request) {
           remaining,
         );
         const since = new Date(createdAt.getTime() - 24 * 60 * 60 * 1000);
+        // reconcileLedger above has just marked grants that ended with no
+        // audio as released; those attempts are free (#154).
         const grants =
           (
             await tx
               .select({ value: count() })
               .from(apiKeys)
+              .leftJoin(
+                playgroundGrants,
+                eq(playgroundGrants.keyId, apiKeys.keyId),
+              )
               .where(
                 and(
                   eq(apiKeys.projectId, project.id),
                   eq(apiKeys.createdByUserId, user.id),
                   gt(apiKeys.createdAt, since),
+                  or(
+                    isNull(playgroundGrants.state),
+                    ne(playgroundGrants.state, "released"),
+                  ),
                 ),
               )
           )[0]?.value ?? 0;
@@ -243,8 +253,8 @@ export async function POST(request: Request) {
         },
       );
     }
-    // A projection failure leaves this committed grant pending and charged.
-    // That costs one grant rather than handing out unaccounted usable audio.
+    // A projection failure leaves this committed grant pending and charged
+    // until it expires, rather than handing out unaccounted usable audio.
     await (await getKeyStore()).put(record);
     await db
       .update(playgroundGrants)
