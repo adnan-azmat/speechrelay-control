@@ -7,6 +7,9 @@ import "@/design/base.css";
 export const metadata: Metadata = {
   title: "SpeechRelay Control",
   description: "SpeechRelay control plane",
+  // Set on the root layout so every route, including ones added later, is
+  // kept out of search results (#131); robots.ts is the second mechanism.
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({
