@@ -1,0 +1,40 @@
+# Traps — speechrelay-control
+
+Traps this repository has already sprung and that are still true. Delete one when it stops applying.
+
+**`tests/integration.test.ts` times out under login-node load, not because of the change.**
+It spawns `python3` inside vitest's 5 s default; at load ~18 it failed, then passed 12/12 alone. The doctor receipt then records `test: fail`; rerun it alone, more than once, and trust CI.
+
+**There is no DOM test library (vitest `environment: "node"`).**
+Put client request and guard logic in a plain module (`src/app/dashboard/requests.ts`); `renderToStaticMarkup` covers only the initial render.
+
+**A schema edit reaches tests only through `pnpm db:generate`.**
+`tests/helpers/db.ts` replays `drizzle/meta/_journal.json` and each SQL file into PGlite; commit the migration, journal entry and snapshot together.
+
+**A push deploys to Vercel without migrating production Neon.**
+Production last applied `0006`; `0007`–`0012` are manual and need authorization. Never run `pnpm db:migrate` against production.
+
+**History visibility and the retention sweep must share one expression.**
+`sessions.ts` `visiblePredicate` and `retention-sweep.ts` `selectExpiredSessions`: `least(stored_retention, coalesce(current_setting, default))`, `0` as its own clause, clock passed as a JS `Date`, never `now()`.
+Off must be explicit: a future-dated `started_at` otherwise stays visible.
+
+**A batch cap alone starves owners.**
+The sweep rotates owners through the `content_sweep_state` cursor and resumes at the first failed owner.
+
+**The cron route returns 401 until `CRON_SECRET` is set — the safe state.**
+Never ask for or print the value; the owner sets it in `speechrelay-app`.
+
+**`BlobClient.exists()` swallows only a 404; so must any replacement.**
+A blanket `.catch(() => null)` turns an auth or network outage into "no stored sessions". Catch `statusCode === 404`, rethrow the rest.
+
+**Test fakes of `ContentBlobClient` must gain every new method.**
+The typecheck reports it first, not the test run.
+
+**A returned SAS string proves nothing about access.**
+Signing is local: `sr-content-control` can mint a SAS for a `models` blob and the service answers 403. Check the HTTP status.
+
+**`project_id` is not an owner.**
+Playground keys carry the organization's Playground project; key storage and visibility on the manifest `surface` (#103).
+
+**Do not touch `interop/dicon_serve_keystore.py`.**
+It is sha-pinned and differs from `keystore.py` at byte 1 by design (the pin covers the body after the header).

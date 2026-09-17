@@ -99,7 +99,7 @@ Never satisfy a check by typing a real credential into a terminal.
   evidence only. Build needs its placeholder, so produce a green receipt with
   `DATABASE_URL=postgresql://replace-me node scripts/session-doctor.mjs --write-evidence`
   (otherwise build records `fail`). The core repository uses a different layout
-  on purpose; the mapping is in `dicon_serve/docs/DELEGATION.md`.
+  on purpose; the mapping is in `docs/DELEGATION.md` in the workspace repository.
 
 ## Tests
 
@@ -250,18 +250,20 @@ waitlist, rate-limit and stored-session tables are in `src/db/schema.ts`.
 - **Never `git add -A`** — a live Cloudflare token sits in an untracked `.env`.
   Stage explicit paths, always.
 
-**Session start and end.** Start: run `pnpm doctor`, read the central issue
-queue, pick a `status:ready` issue, say which one you are taking. End: update the
-issue and, when the issue needs one, the check receipt — **not** a hand-written
-prose prompt.
+**Session start and end.** Sessions run from the workspace folder and follow
+its session cycle: `../AGENTS.md` from a standard checkout, or
+<https://github.com/adnan-azmat/speechrelay-workspace/blob/main/AGENTS.md>.
+An agent given a single task in this repository without that cycle runs
+`pnpm doctor` first, and at the end updates the issue and, when the issue needs
+one, the check receipt.
 
 ## Delegating to other CLI models
 
 The orchestrator investigates, decides, reviews, verifies and commits; delegated
 lanes type in isolated worktrees and never commit. Routing, launch commands and
-lane rules for all six repositories live in one file in the core repository:
-`../dicon_serve/docs/DELEGATION.md` from a standard checkout, or
-<https://github.com/adnan-azmat/speechrelay/blob/main/docs/DELEGATION.md>. If
+lane rules for all six repositories live in one file in the workspace repository:
+`../docs/DELEGATION.md` from a standard checkout, or
+<https://github.com/adnan-azmat/speechrelay-workspace/blob/main/docs/DELEGATION.md>. If
 you cannot read it, do not guess model names or flags, and do not launch lanes;
 the rules in this file still apply.
 
@@ -287,3 +289,8 @@ read-only) and `.claude/settings.json`, whose deny list blocks reading `.env`,
   narrow, and do not restate what another test or a framework guarantee already
   covers. Code and tests are concise, correct, clean and easy to read, with no
   bloat.
+
+## Traps
+
+Traps this repository has already sprung: `docs/TRAPS.md`. Read it before
+changing the areas it names.
