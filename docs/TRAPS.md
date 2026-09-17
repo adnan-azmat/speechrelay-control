@@ -47,3 +47,9 @@ After a playground sign-in, a bare `/api/auth/signin` link would send the visito
 
 **A playground session can outlive its token, and its usage can land after expiry.**
 The worker checks expiry only at admission and writes usage every `DICON_QUOTA_WRITEBACK_SECONDS` (default 60). A zero-audio grant is `released` only while no audio is observed; `reconcileLedger` re-derives the state each pass, so never make `released` final (#154).
+
+**`next dev` appends a Next.js agent-rules block to `AGENTS.md`.**
+It rewrites the file every time the dev server starts (`node_modules/next/dist/server/lib/generate-agent-files.js`). Do not commit that block with unrelated work; restore the file after stopping the server.
+
+**Vitest cannot import `next-auth` unless it is inlined.**
+`next-auth` imports `next/server` without an extension, which Node's ESM resolver rejects; `vitest.config.ts` inlines it (`server.deps.inline`). Build the Auth.js config lazily (the sign-in and sign-out actions `import()` it) so rendering a page does not open the database client.
