@@ -8,3 +8,7 @@ drizzle/meta/*_snapshot.json
 # A local pytest artefact, not repository content. It does not exist in CI, so
 # leaving it in the gate makes a developer's format:check disagree with CI's.
 .pytest_cache/
+
+# pnpm writes the lockfile in its own style. Formatting it with Prettier made
+# every pnpm-written update, including Dependabot's, fail format:check (#169).
+pnpm-lock.yaml
