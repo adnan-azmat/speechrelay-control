@@ -1,4 +1,4 @@
-import NextAuth from "next-auth";
+import NextAuth, { type NextAuthConfig } from "next-auth";
 import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
@@ -6,9 +6,13 @@ import { getDb } from "@/db/client";
 import { accounts, sessions, users, verificationTokens } from "@/db/schema";
 import { allowedRedirect } from "@/lib/playground";
 import { createUser } from "./provision";
+import { configuredProviders } from "./providers";
 
 export { createUser, provisionUser } from "./provision";
-export const { handlers, auth } = NextAuth({
+
+const configured = configuredProviders();
+
+export const authConfig = {
   // This schema is mandatory: the adapter defaults use singular table names that
   // do not match this schema. authenticatorsTable is only for WebAuthn methods,
   // which this project never calls.
@@ -20,7 +24,7 @@ export const { handlers, auth } = NextAuth({
   }),
   session: { strategy: "database" },
   providers: [
-    ...(process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET
+    ...(configured.includes("github")
       ? [
           GitHub({
             clientId: process.env.AUTH_GITHUB_ID,
@@ -28,7 +32,7 @@ export const { handlers, auth } = NextAuth({
           }),
         ]
       : []),
-    ...(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET
+    ...(configured.includes("google")
       ? [
           Google({
             clientId: process.env.AUTH_GOOGLE_ID,
@@ -37,6 +41,9 @@ export const { handlers, auth } = NextAuth({
         ]
       : []),
   ],
+  // Without these, Auth.js serves its own unbranded pages, which load provider
+  // icons from authjs.dev (#163). Errors land on the same page with ?error=.
+  pages: { signIn: "/signin", error: "/signin" },
   callbacks: {
     redirect: ({ url, baseUrl }) =>
       allowedRedirect(url, baseUrl, process.env.PLAYGROUND_ORIGIN),
@@ -44,4 +51,6 @@ export const { handlers, auth } = NextAuth({
   events: {
     createUser,
   },
-});
+} satisfies NextAuthConfig;
+
+export const { handlers, auth, signIn, signOut } = NextAuth(authConfig);

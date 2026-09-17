@@ -1,0 +1,98 @@
+.page {
+  display: grid;
+  gap: var(--space-5);
+  justify-items: center;
+  padding-block: var(--space-6);
+}
+
+/* The one focal point: a narrow panel, raised on the page's own surface. */
+.panel {
+  width: min(100%, 26rem);
+  padding: var(--space-6);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+@media (max-width: 30rem) {
+  .panel {
+    padding: var(--space-5);
+  }
+}
+
+.title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-xl);
+  letter-spacing: -0.01em;
+}
+
+.lead {
+  margin: 0 0 var(--space-5);
+  color: var(--color-muted);
+}
+
+.providers {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.provider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 3rem;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--color-text);
+  color: var(--color-bg);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.provider:hover {
+  background: var(--color-muted);
+}
+
+.provider svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+.small {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.small + .small {
+  margin-top: var(--space-3);
+}
+
+.error,
+.notice {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+/* Colour is never the only signal: the role and the words carry the state. */
+.error {
+  border-color: var(--color-highlight);
+}
+
+.notice {
+  border-color: var(--color-accent);
+}
+
+.aside {
+  margin: 0;
+  color: var(--color-muted);
+  text-align: center;
+}

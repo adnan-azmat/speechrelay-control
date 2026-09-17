@@ -9,5 +9,9 @@ export default defineConfig({
     environment: "node",
     include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
     fileParallelism: false,
+    // next-auth imports "next/server" without an extension, which Node's ESM
+    // resolver rejects; inlining lets Vite resolve it, so pages that import
+    // the Auth.js config can be rendered in tests.
+    server: { deps: { inline: ["next-auth"] } },
   },
 });
