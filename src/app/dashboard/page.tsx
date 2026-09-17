@@ -1,6 +1,8 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
+import { pageTitle } from "@/lib/page-title";
 import {
   listKeys,
   listOrganizations,
@@ -10,6 +12,10 @@ import { KeysPanel } from "./keys-panel";
 import { KeyTable } from "./key-table";
 import { HistoryPanel } from "./history-panel";
 import { RetentionPanel } from "./retention-panel";
+
+const TITLE = "Dashboard";
+
+export const metadata: Metadata = { title: pageTitle(TITLE) };
 
 export default async function DashboardPage({
   searchParams,
@@ -32,7 +38,7 @@ export default async function DashboardPage({
 
   return (
     <>
-      <h1>Dashboard</h1>
+      <h1>{TITLE}</h1>
       <nav aria-label="Organizations">
         <h2>Organization</h2>
         {organizations.map((org) => (

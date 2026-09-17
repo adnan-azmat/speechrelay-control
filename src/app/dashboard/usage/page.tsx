@@ -1,9 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
+import { pageTitle } from "@/lib/page-title";
 import { listOrganizations } from "@/lib/dashboard/data";
 import { listUsageKeys } from "@/lib/dashboard/usage";
 import { UsageTable } from "../usage-table";
+
+export const metadata: Metadata = { title: pageTitle("Usage") };
 
 export default async function UsagePage({
   searchParams,
