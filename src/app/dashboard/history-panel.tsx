@@ -1,11 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { RetentionSeconds } from "@/lib/retention";
 import styles from "./dashboard.module.css";
 import {
   deleteStoredSession,
-  erasePlaygroundHistory,
   loadHistory,
   loadTranscript,
   singleFlight,
@@ -33,7 +33,6 @@ export function HistoryPanel() {
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
   const [transcript, setTranscript] = useState<Transcript>(null);
-  const [confirmingErasure, setConfirmingErasure] = useState(false);
   const run = useRef(singleFlight()).current;
   const mounted = useRef(true);
 
@@ -137,28 +136,6 @@ export function HistoryPanel() {
     );
   }
 
-  async function erase() {
-    setConfirmingErasure(false);
-    setFailure("");
-    setNotice("Erasing playground history…");
-    markPending("erasure", true);
-    const status = await run("erasure", () => erasePlaygroundHistory());
-    if (status === undefined || !mounted.current) return;
-    markPending("erasure", false);
-    if (status === null) {
-      setNotice("");
-      setFailure("Could not erase playground history. Nothing was changed.");
-      return;
-    }
-    setNotice(
-      status === "complete"
-        ? "Playground history erased."
-        : "Playground history is hidden. Stored files are still being deleted; this finishes once no late upload can arrive, up to a day after your last playground key expires.",
-    );
-    setTranscript(null);
-    await refresh();
-  }
-
   const emptyConfirmed = complete && sessions?.length === 0;
   return (
     <section aria-labelledby="session-history-heading">
@@ -260,31 +237,10 @@ export function HistoryPanel() {
           {loadingMore ? "Loading older sessions…" : "Load older sessions"}
         </button>
       ) : null}
-      <h3>Erase playground history</h3>
       <p>
-        Removes every playground session stored for your account. Sessions
-        recorded with API keys belong to your organization&apos;s projects and
-        are not affected.
+        To erase all playground history at once, go to{" "}
+        <Link href="/dashboard/settings">Settings</Link>.
       </p>
-      {confirmingErasure ? (
-        <div role="group" aria-label="Confirm erasing playground history">
-          <p>This cannot be undone.</p>
-          <button type="button" onClick={() => void erase()}>
-            Yes, erase playground history
-          </button>{" "}
-          <button type="button" onClick={() => setConfirmingErasure(false)}>
-            Cancel
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          disabled={pending.has("erasure")}
-          onClick={() => setConfirmingErasure(true)}
-        >
-          {pending.has("erasure") ? "Erasing…" : "Erase playground history"}
-        </button>
-      )}
     </section>
   );
 }

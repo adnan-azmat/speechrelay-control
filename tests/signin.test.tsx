@@ -5,7 +5,11 @@ import {
   signInCallback,
   signInMessage,
 } from "@/app/signin/sign-in-view";
-import { configuredProviders, type ProviderId } from "@/lib/auth/providers";
+import {
+  accountLabel,
+  configuredProviders,
+  type ProviderId,
+} from "@/lib/auth/providers";
 import { freshDb } from "./helpers/db";
 
 const action = async () => {};
@@ -82,6 +86,21 @@ describe("sign-in page (#163)", () => {
     expect(render(["github"])).not.toContain('role="alert"');
   });
 
+  it("confirms a sign-out, unless an error needs saying instead", () => {
+    expect(signInMessage(undefined, "1")).toEqual({
+      tone: "notice",
+      text: "You are signed out.",
+    });
+    expect(signInMessage("AccessDenied", "1")?.tone).toBe("error");
+    expect(signInMessage(undefined, "yes")).toBeNull();
+  });
+
+  it("describes the account in the playground's words, never with an email", () => {
+    expect(accountLabel("Ada", "github")).toBe("Signed in with GitHub as Ada.");
+    expect(accountLabel(null, "google")).toBe("Signed in with Google.");
+    expect(accountLabel("Ada", "unknown")).toBe("Signed in as Ada.");
+  });
+
   it("defaults a missing callback to the dashboard", () => {
     expect(signInCallback(undefined)).toBe("/dashboard");
     expect(signInCallback(["/a", "/b"])).toBe("/dashboard");
@@ -91,6 +110,10 @@ describe("sign-in page (#163)", () => {
   it("points Auth.js at this page instead of its stock pages", async () => {
     await freshDb();
     const { authConfig } = await import("@/lib/auth/auth");
-    expect(authConfig.pages).toEqual({ signIn: "/signin", error: "/signin" });
+    expect(authConfig.pages).toEqual({
+      signIn: "/signin",
+      error: "/signin",
+      signOut: "/signout",
+    });
   }, 30_000);
 });

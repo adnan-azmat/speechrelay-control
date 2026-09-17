@@ -13,7 +13,6 @@ import styles from "./dashboard.module.css";
 import { KeysPanel } from "./keys-panel";
 import { KeyTable } from "./key-table";
 import { HistoryPanel } from "./history-panel";
-import { RetentionPanel } from "./retention-panel";
 import { ScopeSwitcher } from "./scope-switcher";
 
 const TITLE = "Dashboard";
@@ -92,9 +91,6 @@ export default async function DashboardPage({
       </section>
       <div className={styles.region}>
         <HistoryPanel />
-      </div>
-      <div className={styles.region}>
-        <RetentionPanel projects={projects} />
       </div>
     </>
   );

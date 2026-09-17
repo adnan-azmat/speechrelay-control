@@ -43,7 +43,8 @@ export const authConfig = {
   ],
   // Without these, Auth.js serves its own unbranded pages, which load provider
   // icons from authjs.dev (#163). Errors land on the same page with ?error=.
-  pages: { signIn: "/signin", error: "/signin" },
+  // The playground's sign-out link reaches the /signout confirmation (#171).
+  pages: { signIn: "/signin", error: "/signin", signOut: "/signout" },
   callbacks: {
     redirect: ({ url, baseUrl }) =>
       allowedRedirect(url, baseUrl, process.env.PLAYGROUND_ORIGIN),

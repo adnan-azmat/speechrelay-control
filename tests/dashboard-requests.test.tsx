@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { HistoryPanel } from "@/app/dashboard/history-panel";
+import { ErasurePanel } from "@/app/dashboard/settings/erasure-panel";
 import {
   deleteStoredSession,
   erasePlaygroundHistory,
@@ -94,6 +95,15 @@ describe("history panel", () => {
     const html = renderToStaticMarkup(<HistoryPanel />);
     expect(html).toContain("Loading session history");
     expect(html).not.toContain("No sessions stored yet");
+    expect(html).toContain('href="/dashboard/settings"');
+  });
+});
+
+describe("playground history erasure (#171)", () => {
+  it("says what is erased and what is kept before anything is pressed", () => {
+    const html = renderToStaticMarkup(<ErasurePanel />);
+    expect(html).toContain("transcripts and audio");
     expect(html).toContain("API keys belong to your organization");
+    expect(html).not.toContain("Yes, erase playground history");
   });
 });

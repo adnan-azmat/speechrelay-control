@@ -7,6 +7,7 @@ import styles from "./dashboard.module.css";
 export const DASHBOARD_SECTIONS = [
   { href: "/dashboard", label: "Overview" },
   { href: "/dashboard/usage", label: "Usage" },
+  { href: "/dashboard/settings", label: "Settings" },
 ] as const;
 
 export function DashboardNav() {

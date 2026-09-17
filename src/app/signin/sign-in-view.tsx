@@ -7,8 +7,14 @@ export type SignInMessage = { tone: "error" | "notice"; text: string };
 
 // Auth.js puts its error type in ?error=. Only known types get specific words;
 // the raw value is never shown, because anyone can put text in a URL.
-export function signInMessage(error: unknown): SignInMessage | null {
-  if (typeof error !== "string" || !error) return null;
+export function signInMessage(
+  error: unknown,
+  signedOut?: unknown,
+): SignInMessage | null {
+  if (typeof error !== "string" || !error)
+    return signedOut === "1"
+      ? { tone: "notice", text: "You are signed out." }
+      : null;
   if (error === "OAuthCallbackError" || error === "AccessDenied")
     return {
       tone: "error",
