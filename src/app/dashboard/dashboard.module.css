@@ -17,3 +17,174 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.shell {
+  display: grid;
+  gap: var(--space-6);
+}
+
+/* Form controls inside the dashboard panels. The panels' markup belongs to
+   #108, so they are styled from the shell rather than given classes. */
+.shell button,
+.shell input,
+.shell select {
+  min-height: 2.5rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.shell button {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.shell button:hover:not(:disabled) {
+  border-color: var(--color-muted);
+}
+
+.shell button:disabled {
+  cursor: not-allowed;
+  color: var(--color-muted);
+}
+
+.shell h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-xl);
+}
+
+.shell h3 {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: var(--text-lg);
+}
+
+.bar {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sections ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sections a {
+  display: inline-block;
+  padding: var(--space-2) 0;
+  border-bottom: 2px solid transparent;
+  color: var(--color-muted);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sections a:hover {
+  color: var(--color-text);
+}
+
+.sections a[aria-current="page"] {
+  border-bottom-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+.shell h1 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-2xl);
+}
+
+.intro p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.scopes {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.scopeLabel {
+  min-width: 7rem;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip,
+.chipCurrent {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.chip:hover {
+  border-color: var(--color-muted);
+}
+
+.chipCurrent {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-weight: 700;
+}
+
+/* Each job on the page starts below a rule with more space above it than
+   inside it, so the regions separate without boxing everything in cards. */
+.region {
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-border);
+}
+
+.regionLead {
+  margin-top: 0;
+  color: var(--color-muted);
+}
+
+.region form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.region label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0 var(--space-4) var(--space-3) 0;
+}
+
+.region form label {
+  margin: 0;
+}

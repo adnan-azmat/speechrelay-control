@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import chrome from "@/design/site-chrome.module.css";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
 import { pageTitle } from "@/lib/page-title";
 import {
@@ -8,10 +9,12 @@ import {
   listOrganizations,
   listProjects,
 } from "@/lib/dashboard/data";
+import styles from "./dashboard.module.css";
 import { KeysPanel } from "./keys-panel";
 import { KeyTable } from "./key-table";
 import { HistoryPanel } from "./history-panel";
 import { RetentionPanel } from "./retention-panel";
+import { ScopeSwitcher } from "./scope-switcher";
 
 const TITLE = "Dashboard";
 
@@ -35,48 +38,64 @@ export default async function DashboardPage({
   if (!project) throw new Error("Authenticated user has no project");
   const keys = await listKeys(user, project.id);
   if (!keys) throw new Error("Project membership could not be verified");
+  const orgQuery = `org=${encodeURIComponent(organization.id)}`;
 
   return (
     <>
-      <h1>{TITLE}</h1>
-      {process.env.PLAYGROUND_ORIGIN ? (
-        <p>
-          Your account also unlocks the free playground.{" "}
-          <a href={process.env.PLAYGROUND_ORIGIN}>Open the playground</a>
+      <div className={styles.intro}>
+        <h1>{TITLE}</h1>
+        {process.env.PLAYGROUND_ORIGIN ? (
+          <p>
+            Your account also unlocks the free playground.{" "}
+            <a className={chrome.button} href={process.env.PLAYGROUND_ORIGIN}>
+              Open the playground
+            </a>
+          </p>
+        ) : null}
+      </div>
+      <nav aria-label="Organization and project" className={styles.scopes}>
+        <ScopeSwitcher
+          label="Organization"
+          currentId={organization.id}
+          choices={organizations.map((org) => ({
+            id: org.id,
+            name: org.name,
+            href: `/dashboard?org=${encodeURIComponent(org.id)}`,
+          }))}
+        />
+        <ScopeSwitcher
+          label="Project"
+          currentId={project.id}
+          choices={projects.map((item) => ({
+            id: item.id,
+            name: item.name,
+            href: `/dashboard?${orgQuery}&project=${encodeURIComponent(item.id)}`,
+          }))}
+        />
+      </nav>
+      <section aria-labelledby="keys-heading" className={styles.region}>
+        <h2 id="keys-heading">API keys</h2>
+        <p className={styles.regionLead}>
+          Keys for the {project.name} project in {organization.name}.{" "}
+          <Link href={`/dashboard/usage?${orgQuery}`}>
+            View usage and quota
+          </Link>
         </p>
-      ) : null}
-      <nav aria-label="Organizations">
-        <h2>Organization</h2>
-        {organizations.map((org) => (
-          <Link
-            key={org.id}
-            href={`/dashboard?org=${encodeURIComponent(org.id)}`}
-          >
-            {org.name}
-          </Link>
-        ))}
-      </nav>
-      <nav aria-label="Projects">
-        <h2>Project</h2>
-        {projects.map((item) => (
-          <Link
-            key={item.id}
-            href={`/dashboard?org=${encodeURIComponent(organization.id)}&project=${encodeURIComponent(item.id)}`}
-          >
-            {item.name}
-          </Link>
-        ))}
-      </nav>
-      <h2>{project.name} keys</h2>
-      <Link
-        href={`/dashboard/usage?org=${encodeURIComponent(organization.id)}`}
-      >
-        View usage and quota
-      </Link>
-      <KeyTable keys={keys} />
-      <KeysPanel projectId={project.id} keys={keys} />
-      <HistoryPanel />
-      <RetentionPanel projects={projects} />
+        {keys.length > 0 ? (
+          <div className={styles.tableScroll}>
+            <KeyTable keys={keys} />
+          </div>
+        ) : (
+          <p>No keys in this project yet.</p>
+        )}
+        <KeysPanel projectId={project.id} keys={keys} />
+      </section>
+      <div className={styles.region}>
+        <HistoryPanel />
+      </div>
+      <div className={styles.region}>
+        <RetentionPanel projects={projects} />
+      </div>
     </>
   );
 }

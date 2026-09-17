@@ -4,6 +4,7 @@ import { SiteFooter, SiteHeader } from "@/design/site-chrome";
 import { SITE_TITLE } from "@/lib/page-title";
 import "@/design/tokens.css";
 import "@/design/base.css";
+import styles from "./layout.module.css";
 
 export const metadata: Metadata = {
   title: SITE_TITLE,
@@ -20,7 +21,9 @@ export default function RootLayout({
     <html lang="en">
       <body>
         <SiteHeader current="app" />
-        <main id="main">{children}</main>
+        <main id="main" className={styles.main}>
+          {children}
+        </main>
         <SiteFooter />
       </body>
     </html>

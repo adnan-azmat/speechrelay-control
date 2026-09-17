@@ -1,0 +1,7 @@
+/* The shared base sets main to the 68ch prose measure. Every page in this app
+   is an application surface with tables, so it takes the header's width
+   instead. Temporary: replace with the shared app-width token once
+   speechrelay-www supplies one (#123). */
+.main {
+  width: min(100% - 2rem, 80rem);
+}

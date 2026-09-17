@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
 import { pageTitle } from "@/lib/page-title";
 import { listOrganizations } from "@/lib/dashboard/data";
 import { listUsageKeys } from "@/lib/dashboard/usage";
+import { ScopeSwitcher } from "../scope-switcher";
+import styles from "../dashboard.module.css";
 import { UsageTable } from "../usage-table";
 
 export const metadata: Metadata = { title: pageTitle("Usage") };
@@ -25,19 +26,16 @@ export default async function UsagePage({
 
   return (
     <>
-      <Link href={`/dashboard?org=${encodeURIComponent(organization.id)}`}>
-        Back to dashboard
-      </Link>
-      <nav aria-label="Organizations">
-        <h2>Organization</h2>
-        {organizations.map((org) => (
-          <Link
-            key={org.id}
-            href={`/dashboard/usage?org=${encodeURIComponent(org.id)}`}
-          >
-            {org.name}
-          </Link>
-        ))}
+      <nav aria-label="Organization" className={styles.scopes}>
+        <ScopeSwitcher
+          label="Organization"
+          currentId={organization.id}
+          choices={organizations.map((org) => ({
+            id: org.id,
+            name: org.name,
+            href: `/dashboard/usage?org=${encodeURIComponent(org.id)}`,
+          }))}
+        />
       </nav>
       <UsageTable {...usage} />
     </>

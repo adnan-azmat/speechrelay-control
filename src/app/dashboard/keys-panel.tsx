@@ -64,7 +64,7 @@ export function KeysPanel({
 
   return (
     <section>
-      <h2>Issue key</h2>
+      <h3>Issue key</h3>
       <form onSubmit={issue}>
         <label>
           Label{" "}
@@ -87,7 +87,7 @@ export function KeysPanel({
           </button>
         </section>
       ) : null}
-      <h2>Active keys</h2>
+      <h3>Active keys</h3>
       {keys
         .filter((key) => !key.revoked_at)
         .map((key) =>
