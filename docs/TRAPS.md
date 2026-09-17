@@ -38,3 +38,6 @@ Playground keys carry the organization's Playground project; key storage and vis
 
 **Do not touch `interop/dicon_serve_keystore.py`.**
 It is sha-pinned and differs from `keystore.py` at byte 1 by design (the pin covers the body after the header).
+
+**Pages export their full title from `pageTitle()`; the root layout has no `title.template`.**
+A template would append the site name a second time, and `tests/titles.test.ts` reads each page's `metadata.title` as the rendered title (#128).
