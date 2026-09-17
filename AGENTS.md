@@ -49,7 +49,7 @@ centrally.
   `.speechrelay/manifest.json`.
 - Next.js 16 App Router, TypeScript 5.9 (strict), Drizzle ORM + drizzle-kit
   (SQL migrations in `drizzle/`), `pg` in production and `@electric-sql/pglite`
-  in tests, Auth.js v5 + `@auth/drizzle-adapter`, Vitest 3.2, ESLint 9,
+  in tests, Auth.js v5 + `@auth/drizzle-adapter`, Vitest 4.1, ESLint 9,
   Prettier 3.6.
 - `python3` on `PATH` for the interop test; CI pins Python 3.10 on purpose (see
   invariant 1).
