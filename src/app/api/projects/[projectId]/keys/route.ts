@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { apiKeys } from "@/db/schema";
+import { accountDeletions, apiKeys, users } from "@/db/schema";
 import { memberProject } from "@/lib/routes";
 import { error } from "@/lib/http";
 import {
@@ -11,6 +11,8 @@ import {
   getKeyStore,
 } from "@/lib/keystore";
 export const runtime = "nodejs";
+
+class AccountDeletionInProgress extends Error {}
 export async function GET(
   request: Request,
   context: { params: Promise<{ projectId: string }> },
@@ -74,6 +76,17 @@ export async function POST(
   };
   try {
     await getDb().transaction(async (tx) => {
+      await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, access.user.id))
+        .for("update");
+      const deleting = await tx
+        .select({ userId: accountDeletions.userId })
+        .from(accountDeletions)
+        .where(eq(accountDeletions.userId, access.user.id))
+        .limit(1);
+      if (deleting[0]) throw new AccountDeletionInProgress();
       await tx.insert(apiKeys).values({
         keyId: issued.keyId,
         projectId,
@@ -88,7 +101,10 @@ export async function POST(
       // record without an api_keys row; reconciliation remains manual.
       await (await getKeyStore()).put(record);
     });
-  } catch {
+  } catch (cause) {
+    if (cause instanceof AccountDeletionInProgress) {
+      return error("account_deleting", "This account is being deleted.", 409);
+    }
     return error("projection_failed", "Unable to issue key", 500);
   }
   return Response.json(

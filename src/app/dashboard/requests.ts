@@ -94,6 +94,54 @@ export async function erasePlaygroundHistory(
     : null;
 }
 
+export type AccountDeletionResponse =
+  | { status: "deleted"; redirect_to: string }
+  | { status: "pending"; message: string }
+  | { status: "blocked"; message: string }
+  | null;
+
+export async function deleteAccount(
+  confirmation: string,
+  fetchImpl: Fetch = fetch,
+): Promise<AccountDeletionResponse> {
+  try {
+    const response = await fetchImpl("/api/account/deletion", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ confirmation }),
+    });
+    const body = (await response.json()) as {
+      status?: string;
+      redirect_to?: string;
+      message?: string;
+      error?: { code?: string; message?: string };
+    };
+    if (response.ok && body.status === "deleted" && body.redirect_to) {
+      return { status: "deleted", redirect_to: body.redirect_to };
+    }
+    if (response.status === 202 && body.status === "pending") {
+      return {
+        status: "pending",
+        message: body.message ?? "Deletion is queued.",
+      };
+    }
+    if (
+      response.status === 409 &&
+      body.error?.code === "organization_members"
+    ) {
+      return {
+        status: "blocked",
+        message:
+          body.error.message ??
+          "Account deletion is blocked by an organization with other members.",
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** Saves a retention choice and returns the value the server persisted. */
 export async function saveRetention(
   setting:

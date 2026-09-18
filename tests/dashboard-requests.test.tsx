@@ -3,12 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { HistoryPanel } from "@/app/dashboard/history-panel";
 import { ErasurePanel } from "@/app/dashboard/settings/erasure-panel";
 import {
+  deleteAccount,
   deleteStoredSession,
   erasePlaygroundHistory,
   loadHistory,
   saveRetention,
   singleFlight,
 } from "@/app/dashboard/requests";
+import { AccountDeletionPanel } from "@/app/dashboard/settings/account-deletion-panel";
 
 const respond = (status: number, body: unknown = {}) =>
   vi.fn(async () => Response.json(body, { status })) as unknown as typeof fetch;
@@ -88,6 +90,27 @@ describe("dashboard requests", () => {
     ).toBe("pending");
     expect(await erasePlaygroundHistory(offline())).toBeNull();
   });
+
+  it("parses account deletion outcomes without treating a refusal as success", async () => {
+    const deleted = respond(200, {
+      status: "deleted",
+      redirect_to: "/signin?deleted=1",
+    });
+    expect(await deleteAccount("DELETE", deleted)).toEqual({
+      status: "deleted",
+      redirect_to: "/signin?deleted=1",
+    });
+    const blocked = respond(409, {
+      error: {
+        code: "organization_members",
+        message: "Other members still use this organization.",
+      },
+    });
+    expect(await deleteAccount("DELETE", blocked)).toMatchObject({
+      status: "blocked",
+    });
+    expect(await deleteAccount("wrong", respond(400))).toBeNull();
+  });
 });
 
 describe("history panel", () => {
@@ -105,5 +128,16 @@ describe("playground history erasure (#171)", () => {
     expect(html).toContain("transcripts and audio");
     expect(html).toContain("API keys belong to your organization");
     expect(html).not.toContain("Yes, erase playground history");
+  });
+});
+
+describe("account deletion (#183)", () => {
+  it("explains the deletion boundary and requires a deliberate confirmation", () => {
+    const html = renderToStaticMarkup(<AccountDeletionPanel />);
+    expect(html).toContain("sessions, transcripts, audio and keys");
+    expect(html).toContain("pseudonymous usage record");
+    expect(html).toContain("other members");
+    expect(html).toContain("Type DELETE to confirm");
+    expect(html).not.toContain('name="confirmation"');
   });
 });

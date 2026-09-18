@@ -9,6 +9,7 @@ import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
 import { signOutToSignIn } from "../../signout/actions";
 import styles from "../dashboard.module.css";
 import { RetentionPanel } from "../retention-panel";
+import { AccountDeletionPanel } from "./account-deletion-panel";
 import { ErasurePanel } from "./erasure-panel";
 
 const TITLE = "Settings";
@@ -68,14 +69,9 @@ export default async function SettingsPage() {
       <div className={styles.region}>
         <ErasurePanel />
       </div>
-      <section aria-labelledby="deletion-heading" className={styles.region}>
-        <h2 id="deletion-heading">Delete account</h2>
-        <p>
-          Deleting your whole account is not available here yet. Erasing
-          playground history removes your stored playground sessions only; API
-          project content stays with your organization.
-        </p>
-      </section>
+      <div className={styles.region}>
+        <AccountDeletionPanel />
+      </div>
     </>
   );
 }

@@ -19,6 +19,7 @@ import {
   recordSessionDeletion,
   retryAllContentDeletions,
 } from "@/lib/content-deletion";
+import { finalizePendingAccountDeletions } from "@/lib/account-deletion";
 import {
   API_DEFAULT_RETENTION_SECONDS,
   PLAYGROUND_DEFAULT_RETENTION_SECONDS,
@@ -58,6 +59,7 @@ export type SweepResult = {
   ownersPending: number;
   deletionsAttempted: number;
   deletionsFailed: number;
+  accountDeletionsFinalized: number;
   errors: number;
 };
 
@@ -133,6 +135,7 @@ export async function runRetentionSweep(
     deletionsAttempted = result.attempted;
     deletionsFailed = result.failed;
   }
+  const accountDeletionResult = await finalizePendingAccountDeletions(now);
 
   return {
     configured: client !== null,
@@ -141,6 +144,7 @@ export async function runRetentionSweep(
     ownersPending: Math.max(0, owners.length - ownersScanned),
     deletionsAttempted,
     deletionsFailed,
+    accountDeletionsFinalized: accountDeletionResult.finalized,
     errors,
   };
 }

@@ -1,0 +1,339 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  accountDeletions,
+  accounts,
+  apiKeys,
+  contentDeletions,
+  memberships,
+  organizations,
+  playgroundGrants,
+  playgroundLedger,
+  projects,
+  sessions,
+  storedSessions,
+  users,
+} from "@/db/schema";
+import { POST as deleteAccountRoute } from "@/app/api/account/deletion/route";
+import type { ContentBlobClient } from "@/lib/content-blob";
+import {
+  finalizePendingAccountDeletions,
+  requestAccountDeletion,
+} from "@/lib/account-deletion";
+import { runRetentionSweep } from "@/lib/retention-sweep";
+import { digest, formatTimestamp } from "@/lib/keystore";
+import { setDbForTests } from "@/db/client";
+import { freshDb } from "./helpers/db";
+
+const NOW = new Date("2026-09-18T00:00:00.000Z");
+const AFTER_GRACE = new Date(NOW.valueOf() + 24 * 60 * 60 * 1000 + 1);
+
+class BlobStore implements ContentBlobClient {
+  readonly blobs = new Map<string, string>();
+  deletesBeforeFailure = Infinity;
+
+  put(directory: string) {
+    this.blobs.set(`${directory}audio.wav`, "RIFF");
+    this.blobs.set(`${directory}transcript.jsonl`, '{"text":"hello"}');
+    this.blobs.set(`${directory}manifest.json`, "{}");
+  }
+
+  names(prefix: string) {
+    return [...this.blobs.keys()].filter((name) => name.startsWith(prefix));
+  }
+
+  async listSessionDirectories(prefix: string) {
+    const sessions = new Set(
+      this.names(prefix).map(
+        (name) => name.slice(prefix.length).split("/")[0] ?? "",
+      ),
+    );
+    return [...sessions].map((sessionId) => ({
+      sessionId,
+      blobPrefix: `${prefix}${sessionId}/`,
+    }));
+  }
+
+  async readText(blobName: string) {
+    return this.blobs.get(blobName) ?? null;
+  }
+
+  async listBlobNames(prefix: string) {
+    return this.names(prefix);
+  }
+
+  async deleteBlob(blobName: string) {
+    if (this.deletesBeforeFailure-- <= 0) throw new Error("injected");
+    this.blobs.delete(blobName);
+  }
+
+  async signReadUrl(): Promise<string> {
+    throw new Error("not used by account deletion");
+  }
+}
+
+function keyRecord(keyId: string, secret: string) {
+  const salt = "00".repeat(16);
+  const stamp = formatTimestamp(NOW);
+  return {
+    key_id: keyId,
+    label: "test",
+    created_at: stamp,
+    revoked_at: null,
+    last_used_at: null,
+    quota_audio_seconds: null,
+    consumed_audio_seconds: 0,
+    expires_at: null,
+    scopes: "asr",
+    project_id: null,
+    salt,
+    digest: digest(salt, secret),
+  };
+}
+
+async function seed() {
+  const { db } = await freshDb();
+  const keyPath = await mkdtemp(join(tmpdir(), "speechrelay-account-delete-"));
+  const storePath = join(keyPath, "keys.json");
+  await writeFile(
+    storePath,
+    JSON.stringify([
+      keyRecord("play-key", "a".repeat(32)),
+      keyRecord("api-key", "b".repeat(32)),
+    ]),
+  );
+  vi.stubEnv("KEYSTORE_BACKEND", "file");
+  vi.stubEnv("KEYSTORE_FILE_PATH", storePath);
+
+  await db.insert(users).values({ id: "user-a", email: "a@example.test" });
+  await db.insert(accounts).values({
+    userId: "user-a",
+    type: "oauth",
+    provider: "github",
+    providerAccountId: "account-a",
+  });
+  await db.insert(sessions).values({
+    sessionToken: "session-a",
+    userId: "user-a",
+    expires: new Date("2030-01-01T00:00:00.000Z"),
+  });
+  await db.insert(playgroundLedger).values({
+    provider: "github",
+    providerAccountId: "account-a",
+    consumedAudioSeconds: 12,
+  });
+  const [organization] = await db
+    .insert(organizations)
+    .values({ name: "A", slug: "a" })
+    .returning();
+  if (!organization) throw new Error("organization seed failed");
+  await db.insert(memberships).values({
+    organizationId: organization.id,
+    userId: "user-a",
+    role: "owner",
+  });
+  const [project] = await db
+    .insert(projects)
+    .values({
+      name: "Default",
+      slug: "default",
+      organizationId: organization.id,
+    })
+    .returning();
+  if (!project) throw new Error("project seed failed");
+  await db.insert(apiKeys).values([
+    {
+      keyId: "play-key",
+      projectId: project.id,
+      label: "playground",
+      salt: "00".repeat(16),
+      digest: "11".repeat(32),
+      createdAt: NOW,
+      createdByUserId: "user-a",
+    },
+    {
+      keyId: "api-key",
+      projectId: project.id,
+      label: "api",
+      salt: "22".repeat(16),
+      digest: "33".repeat(32),
+      createdAt: NOW,
+      createdByUserId: "user-a",
+    },
+  ]);
+  await db.insert(playgroundGrants).values({
+    keyId: "play-key",
+    provider: "github",
+    providerAccountId: "account-a",
+    grantedAt: NOW,
+    expiresAt: NOW,
+  });
+  await db.insert(storedSessions).values([
+    {
+      sessionId: "play-session",
+      surface: "playground",
+      keyId: "play-key",
+      provider: "github",
+      providerAccountId: "account-a",
+      projectId: null,
+      mode: "mt_asr",
+      startedAt: NOW,
+      endedAt: NOW,
+      audioSeconds: 1,
+      retentionSeconds: 604800,
+      expiresAt: new Date(NOW.valueOf() + 604800_000),
+    },
+    {
+      sessionId: "api-session",
+      surface: "api",
+      keyId: "api-key",
+      provider: null,
+      providerAccountId: null,
+      projectId: project.id,
+      mode: "mt_asr",
+      startedAt: NOW,
+      endedAt: NOW,
+      audioSeconds: 1,
+      retentionSeconds: 604800,
+      expiresAt: new Date(NOW.valueOf() + 604800_000),
+    },
+  ]);
+  const store = new BlobStore();
+  store.put("content/v1/7d/play-key/play-session/");
+  store.put(`content/v1/7d/${project.id}/api-session/`);
+  return { db, store, storePath, keyPath, projectId: project.id };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  setDbForTests(undefined);
+});
+
+describe("account deletion", () => {
+  it("revokes keys first, then lets the retention sweep finish durable deletion", async () => {
+    const { db, store, storePath, keyPath, projectId } = await seed();
+    store.deletesBeforeFailure = 0;
+
+    expect(await requestAccountDeletion("user-a", store, NOW)).toEqual({
+      status: "pending",
+    });
+    expect(store.names("content/v1/7d/play-key/").length).toBeGreaterThan(0);
+    expect(await db.select().from(playgroundGrants)).toHaveLength(1);
+    expect((await db.select().from(accountDeletions)).length).toBe(1);
+    expect(
+      new Set(
+        (await db.select().from(contentDeletions)).map((row) => row.owner),
+      ),
+    ).toEqual(new Set(["play-key", projectId]));
+
+    const revoked = JSON.parse(await readFile(storePath, "utf8")) as Array<{
+      key_id: string;
+      revoked_at: string | null;
+    }>;
+    expect(revoked.every((record) => record.revoked_at)).toBe(true);
+
+    store.deletesBeforeFailure = Infinity;
+    const result = await runRetentionSweep(store, AFTER_GRACE);
+    expect(result.accountDeletionsFinalized).toBe(1);
+    expect(store.names("content/v1/7d/play-key/")).toEqual([]);
+    expect(store.names(`content/v1/7d/${projectId}/`)).toEqual([]);
+    expect(await db.select().from(users)).toEqual([]);
+    expect(await db.select().from(sessions)).toEqual([]);
+    expect(await db.select().from(playgroundGrants)).toEqual([]);
+    expect(await db.select().from(apiKeys)).toEqual([]);
+    expect(await db.select().from(organizations)).toEqual([]);
+    expect(await db.select().from(accountDeletions)).toEqual([]);
+    expect(await db.select().from(playgroundLedger)).toHaveLength(1);
+    expect(
+      (await db.select().from(storedSessions)).every((row) => row.deletedAt),
+    ).toBe(true);
+
+    await rm(keyPath, { recursive: true, force: true });
+  });
+
+  it("refuses to strand an owned organization's other member", async () => {
+    const { db, store, keyPath } = await seed();
+    await db.insert(users).values({ id: "user-b", email: "b@example.test" });
+    const [organization] = await db.select().from(organizations);
+    if (!organization) throw new Error("organization missing");
+    await db.insert(memberships).values({
+      organizationId: organization.id,
+      userId: "user-b",
+      role: "member",
+    });
+
+    expect(await requestAccountDeletion("user-a", store, NOW)).toEqual({
+      status: "blocked",
+      reason: "organization_members",
+    });
+    expect(await db.select().from(users)).toHaveLength(2);
+    expect(await db.select().from(accountDeletions)).toEqual([]);
+    await rm(keyPath, { recursive: true, force: true });
+  });
+
+  it("can finalize a request without a second browser request", async () => {
+    const { db, store, keyPath } = await seed();
+    store.deletesBeforeFailure = 0;
+    await requestAccountDeletion("user-a", store, NOW);
+    store.deletesBeforeFailure = Infinity;
+    await db
+      .update(contentDeletions)
+      .set({ completedAt: AFTER_GRACE })
+      .where(eq(contentDeletions.owner, "play-key"));
+    await db
+      .update(contentDeletions)
+      .set({ completedAt: AFTER_GRACE })
+      .where(
+        eq(
+          contentDeletions.owner,
+          (await db.select({ id: projects.id }).from(projects))[0]!.id,
+        ),
+      );
+    expect(await finalizePendingAccountDeletions(AFTER_GRACE)).toEqual({
+      finalized: 1,
+      pending: 0,
+      blocked: 0,
+    });
+    expect(await db.select().from(users)).toEqual([]);
+    await rm(keyPath, { recursive: true, force: true });
+  });
+
+  it("clears the session cookie and redirects after an empty account is deleted", async () => {
+    const { db, keyPath } = await seed();
+    await db
+      .insert(users)
+      .values({ id: "user-empty", email: "empty@example.test" });
+    await db.insert(sessions).values({
+      sessionToken: "session-empty",
+      userId: "user-empty",
+      expires: new Date("2030-01-01T00:00:00.000Z"),
+    });
+
+    const response = await deleteAccountRoute(
+      new Request("https://control.example/api/account/deletion", {
+        method: "POST",
+        headers: { cookie: "authjs.session-token=session-empty" },
+        body: JSON.stringify({ confirmation: "DELETE" }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: "deleted",
+      redirect_to: "/signin?deleted=1",
+    });
+    expect(response.headers.get("set-cookie")).toContain(
+      "authjs.session-token=;",
+    );
+    expect(await db.select().from(users)).toHaveLength(1);
+    await rm(keyPath, { recursive: true, force: true });
+  });
+});

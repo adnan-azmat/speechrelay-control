@@ -32,6 +32,15 @@ export const users = pgTable("users", {
   emailVerified: timestamp("emailVerified", { withTimezone: true }),
   image: text("image"),
 });
+// A row survives a failed account deletion so the retention cron can finish
+// the same deletion after the blob store recovers. It is removed with the user
+// only after every owned content prefix has been physically emptied.
+export const accountDeletions = pgTable("account_deletions", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
+});
 export const accounts = pgTable(
   "accounts",
   {

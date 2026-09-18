@@ -1,0 +1,394 @@
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { getDb, type Db } from "@/db/client";
+import {
+  accountDeletions,
+  accounts,
+  apiKeys,
+  contentDeletions,
+  memberships,
+  organizations,
+  playgroundGrants,
+  playgroundSettings,
+  projects,
+  storedSessions,
+  users,
+} from "@/db/schema";
+import {
+  contentBlobClientFromEnv,
+  type ContentBlobClient,
+} from "@/lib/content-blob";
+import { formatTimestamp, getKeyStore } from "@/lib/keystore";
+import {
+  LATE_UPLOAD_GRACE_MS,
+  retryContentDeletionsForOwners,
+} from "@/lib/content-deletion";
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type QueryDb = Db | Tx;
+
+export const ACCOUNT_DELETION_CONFIRMATION = "DELETE";
+export const ACCOUNT_DELETION_REDIRECT = "/signin?deleted=1";
+
+export type AccountDeletionResult =
+  | { status: "deleted"; redirectTo: string }
+  | { status: "pending" }
+  | { status: "blocked"; reason: "organization_members" };
+
+type AccountRef = { provider: string; providerAccountId: string };
+
+type DeletionScope = {
+  accountRefs: AccountRef[];
+  ownedOrganizationIds: string[];
+  ownedProjectIds: string[];
+  playgroundKeyIds: string[];
+  apiKeyIds: string[];
+  apiKeyRows: { keyId: string; revokedAt: Date | null }[];
+  owners: string[];
+  blocked: boolean;
+};
+
+/**
+ * Begins or resumes account deletion. The marker is written before the key
+ * store calls so a retry cannot issue a new credential while an earlier
+ * revocation was interrupted.
+ */
+export async function requestAccountDeletion(
+  userId: string,
+  client: ContentBlobClient | null = contentBlobClientFromEnv(),
+  now = new Date(),
+): Promise<AccountDeletionResult> {
+  const db = getDb();
+  let scope = await loadDeletionScope(db, userId);
+  if (!scope)
+    return { status: "deleted", redirectTo: ACCOUNT_DELETION_REDIRECT };
+  if (scope.blocked)
+    return { status: "blocked", reason: "organization_members" };
+
+  await db.transaction(async (tx) => {
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update");
+    await tx
+      .insert(accountDeletions)
+      .values({ userId, requestedAt: now })
+      .onConflictDoNothing();
+  });
+
+  // The marker prevents a concurrent playground issuance. Re-read the scope
+  // after it is present so every key that existed before the marker is covered.
+  scope = (await loadDeletionScope(db, userId)) ?? scope;
+  if (scope.blocked)
+    return { status: "blocked", reason: "organization_members" };
+
+  try {
+    await revokeKeys(scope.apiKeyIds, scope.apiKeyRows, now);
+  } catch (cause) {
+    console.error(
+      `account_delete.revoke_failed error=${cause instanceof Error ? cause.name : "unknown"}`,
+    );
+    return { status: "pending" };
+  }
+
+  await prepareContentDeletion(db, userId, scope, now);
+  if (client) {
+    await retryContentDeletionsForOwners(scope.owners, client, now);
+  }
+  return finalizeAccountDeletion(userId, now);
+}
+
+/** Completes pending requests after the retention sweep has retried blobs. */
+export async function finalizePendingAccountDeletions(
+  now = new Date(),
+  limit = 20,
+) {
+  const rows = await getDb()
+    .select({ userId: accountDeletions.userId })
+    .from(accountDeletions)
+    .limit(limit);
+  let finalized = 0;
+  let pending = 0;
+  let blocked = 0;
+  for (const row of rows) {
+    const result = await finalizeAccountDeletion(row.userId, now);
+    if (result.status === "deleted") finalized += 1;
+    else if (result.status === "blocked") blocked += 1;
+    else pending += 1;
+  }
+  return { finalized, pending, blocked };
+}
+
+async function revokeKeys(
+  keyIds: string[],
+  rows: { keyId: string; revokedAt: Date | null }[],
+  now: Date,
+) {
+  if (keyIds.length === 0) return;
+  const store = await getKeyStore();
+  const stamp = formatTimestamp(now);
+  for (const keyId of keyIds) await store.revoke(keyId, stamp);
+  const revocableIds = rows
+    .filter((row) => row.revokedAt === null)
+    .map((row) => row.keyId);
+  if (revocableIds.length > 0) {
+    await getDb()
+      .update(apiKeys)
+      .set({ revokedAt: now })
+      .where(
+        and(inArray(apiKeys.keyId, revocableIds), isNull(apiKeys.revokedAt)),
+      );
+  }
+}
+
+async function prepareContentDeletion(
+  db: Db,
+  userId: string,
+  scope: DeletionScope,
+  now: Date,
+) {
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(accountDeletions)
+      .values({ userId, requestedAt: now })
+      .onConflictDoNothing();
+
+    if (scope.owners.length > 0) {
+      await tx
+        .insert(contentDeletions)
+        .values(
+          scope.owners.map((owner) => ({
+            owner,
+            sessionId: "",
+            requestedAt: now,
+            // Existing sessions can still finish uploading after their key is
+            // revoked, so keep the same grace period as session erasure.
+            settleAfter: new Date(now.valueOf() + LATE_UPLOAD_GRACE_MS),
+          })),
+        )
+        .onConflictDoNothing();
+    }
+
+    await tx
+      .update(storedSessions)
+      .set({
+        deletedAt: sql`coalesce(${storedSessions.deletedAt}, ${now})`,
+        transcriptJsonl: null,
+        audioBlobPath: null,
+      })
+      .where(playgroundSessionPredicate(scope.accountRefs));
+
+    if (scope.ownedProjectIds.length > 0) {
+      await tx
+        .update(storedSessions)
+        .set({
+          deletedAt: sql`coalesce(${storedSessions.deletedAt}, ${now})`,
+          transcriptJsonl: null,
+          audioBlobPath: null,
+        })
+        .where(inArray(storedSessions.projectId, scope.ownedProjectIds));
+    }
+  });
+}
+
+async function finalizeAccountDeletion(
+  userId: string,
+  now: Date,
+): Promise<AccountDeletionResult> {
+  const db = getDb();
+  const marker = await db
+    .select({ userId: accountDeletions.userId })
+    .from(accountDeletions)
+    .where(eq(accountDeletions.userId, userId))
+    .limit(1);
+  if (!marker[0]) return { status: "pending" };
+  const scope = await loadDeletionScope(db, userId);
+  if (!scope)
+    return { status: "deleted", redirectTo: ACCOUNT_DELETION_REDIRECT };
+  if (scope.blocked)
+    return { status: "blocked", reason: "organization_members" };
+
+  const intents =
+    scope.owners.length === 0
+      ? []
+      : await db
+          .select({
+            owner: contentDeletions.owner,
+            completedAt: contentDeletions.completedAt,
+          })
+          .from(contentDeletions)
+          .where(
+            and(
+              inArray(contentDeletions.owner, scope.owners),
+              eq(contentDeletions.sessionId, ""),
+            ),
+          );
+  const completeOwners = new Set(
+    intents
+      .filter((intent) => intent.completedAt !== null)
+      .map((intent) => intent.owner),
+  );
+  if (completeOwners.size !== scope.owners.length) return { status: "pending" };
+
+  const unrevoked = scope.apiKeyRows.some((row) => row.revokedAt === null);
+  if (unrevoked) return { status: "pending" };
+
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(playgroundGrants)
+      .where(playgroundGrantPredicate(scope.accountRefs));
+    await tx
+      .delete(playgroundSettings)
+      .where(playgroundSettingPredicate(scope.accountRefs));
+
+    if (scope.playgroundKeyIds.length > 0) {
+      await tx
+        .delete(apiKeys)
+        .where(inArray(apiKeys.keyId, scope.playgroundKeyIds));
+    }
+
+    await tx
+      .update(apiKeys)
+      .set({ createdByUserId: null })
+      .where(eq(apiKeys.createdByUserId, userId));
+
+    if (scope.ownedOrganizationIds.length > 0) {
+      await tx
+        .delete(organizations)
+        .where(inArray(organizations.id, scope.ownedOrganizationIds));
+    }
+
+    await tx.delete(users).where(eq(users.id, userId));
+  });
+  return { status: "deleted", redirectTo: ACCOUNT_DELETION_REDIRECT };
+}
+
+async function loadDeletionScope(
+  db: QueryDb,
+  userId: string,
+): Promise<DeletionScope | null> {
+  const user = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!user[0]) return null;
+
+  const accountRefs = await db
+    .select({
+      provider: accounts.provider,
+      providerAccountId: accounts.providerAccountId,
+    })
+    .from(accounts)
+    .where(eq(accounts.userId, userId));
+
+  const owned = await db
+    .select({ organizationId: memberships.organizationId })
+    .from(memberships)
+    .where(and(eq(memberships.userId, userId), eq(memberships.role, "owner")));
+  const ownedOrganizationIds = owned.map((row) => row.organizationId);
+  const members =
+    ownedOrganizationIds.length === 0
+      ? []
+      : await db
+          .select({
+            organizationId: memberships.organizationId,
+            userId: memberships.userId,
+          })
+          .from(memberships)
+          .where(inArray(memberships.organizationId, ownedOrganizationIds));
+  const blocked = members.some((row) => row.userId !== userId);
+  const deletableOrganizationIds = ownedOrganizationIds.filter(
+    (organizationId) =>
+      !members.some(
+        (row) => row.organizationId === organizationId && row.userId !== userId,
+      ),
+  );
+  const ownedProjectIds =
+    deletableOrganizationIds.length === 0
+      ? []
+      : (
+          await db
+            .select({ id: projects.id })
+            .from(projects)
+            .where(inArray(projects.organizationId, deletableOrganizationIds))
+        ).map((row) => row.id);
+
+  const grantPredicate = playgroundGrantPredicate(accountRefs);
+  const playgroundKeyIds =
+    accountRefs.length === 0
+      ? []
+      : (
+          await db
+            .select({ keyId: playgroundGrants.keyId })
+            .from(playgroundGrants)
+            .where(grantPredicate)
+        ).map((row) => row.keyId);
+  const keyPredicate = or(
+    eq(apiKeys.createdByUserId, userId),
+    playgroundKeyIds.length > 0
+      ? inArray(apiKeys.keyId, playgroundKeyIds)
+      : sql`false`,
+    ownedProjectIds.length > 0
+      ? inArray(apiKeys.projectId, ownedProjectIds)
+      : sql`false`,
+  );
+  const apiKeyRows = await db
+    .select({ keyId: apiKeys.keyId, revokedAt: apiKeys.revokedAt })
+    .from(apiKeys)
+    .where(keyPredicate);
+  const apiKeyIds = [
+    ...new Set([...apiKeyRows.map((row) => row.keyId), ...playgroundKeyIds]),
+  ];
+
+  return {
+    accountRefs,
+    ownedOrganizationIds: deletableOrganizationIds,
+    ownedProjectIds,
+    playgroundKeyIds,
+    apiKeyIds,
+    apiKeyRows,
+    owners: [...new Set([...playgroundKeyIds, ...ownedProjectIds])],
+    blocked,
+  };
+}
+
+function playgroundGrantPredicate(accountRefs: AccountRef[]) {
+  return accountRefs.length === 0
+    ? sql`false`
+    : or(
+        ...accountRefs.map((account) =>
+          and(
+            eq(playgroundGrants.provider, account.provider),
+            eq(playgroundGrants.providerAccountId, account.providerAccountId),
+          ),
+        ),
+      );
+}
+
+function playgroundSettingPredicate(accountRefs: AccountRef[]) {
+  return accountRefs.length === 0
+    ? sql`false`
+    : or(
+        ...accountRefs.map((account) =>
+          and(
+            eq(playgroundSettings.provider, account.provider),
+            eq(playgroundSettings.providerAccountId, account.providerAccountId),
+          ),
+        ),
+      );
+}
+
+function playgroundSessionPredicate(accountRefs: AccountRef[]) {
+  return accountRefs.length === 0
+    ? sql`false`
+    : or(
+        ...accountRefs.map((account) =>
+          and(
+            eq(storedSessions.surface, "playground"),
+            eq(storedSessions.provider, account.provider),
+            eq(storedSessions.providerAccountId, account.providerAccountId),
+          ),
+        ),
+      );
+}

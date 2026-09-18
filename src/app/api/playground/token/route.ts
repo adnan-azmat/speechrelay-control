@@ -1,7 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { and, count, eq, gt, isNull, ne, or } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { apiKeys, memberships, playgroundGrants, projects } from "@/db/schema";
+import {
+  accountDeletions,
+  apiKeys,
+  memberships,
+  playgroundGrants,
+  projects,
+  users,
+} from "@/db/schema";
 import { describeError } from "@/lib/errors";
 import { error } from "@/lib/http";
 import {
@@ -27,6 +34,7 @@ type GrantOutcome =
   | { kind: "issued" }
   | { kind: "limited" }
   | { kind: "account_unverified" }
+  | { kind: "account_deleting" }
   | { kind: "lifetime_exhausted" };
 
 export const runtime = "nodejs";
@@ -126,6 +134,17 @@ export async function POST(request: Request) {
   try {
     const outcome = await db.transaction(async (tx): Promise<GrantOutcome> => {
       await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, user.id))
+        .for("update");
+      const deleting = await tx
+        .select({ userId: accountDeletions.userId })
+        .from(accountDeletions)
+        .where(eq(accountDeletions.userId, user.id))
+        .limit(1);
+      if (deleting[0]) return { kind: "account_deleting" };
+      await tx
         .insert(projects)
         .values({
           organizationId: membership.organizationId,
@@ -224,6 +243,17 @@ export async function POST(request: Request) {
           },
         },
         { status: 403, headers: cors },
+      );
+    }
+    if (outcome.kind === "account_deleting") {
+      return Response.json(
+        {
+          error: {
+            code: "account_deleting",
+            message: "This account is being deleted.",
+          },
+        },
+        { status: 409, headers: cors },
       );
     }
     if (outcome.kind === "lifetime_exhausted") {

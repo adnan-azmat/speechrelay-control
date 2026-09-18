@@ -92,6 +92,11 @@ describe("sign-in page (#163)", () => {
     expect(signInMessage(undefined)).toBeNull();
     expect(signInMessage("")).toBeNull();
     expect(signInMessage("AccessDenied")?.tone).toBe("error");
+    expect(signInMessage(undefined, "1")).toEqual({
+      tone: "notice",
+      text: "Your account was deleted.",
+    });
+    expect(signInMessage(undefined, "0")).toBeNull();
   });
 
   it("describes the account in the playground's words, never with an email", () => {

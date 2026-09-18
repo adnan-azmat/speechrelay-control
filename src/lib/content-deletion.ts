@@ -206,15 +206,29 @@ export async function retryContentDeletions(
   if (!client) return { attempted: 0, failed: 0 };
   const db = getDb();
   const { keyIds, projectIds } = await contentOwners(db, userId);
-  const owners = [...keyIds, ...projectIds];
-  if (owners.length === 0) return { attempted: 0, failed: 0 };
+  return retryContentDeletionsForOwners(
+    [...keyIds, ...projectIds],
+    client,
+    now,
+  );
+}
+
+/** Retries an explicit owner set while an account deletion is in progress. */
+export async function retryContentDeletionsForOwners(
+  owners: string[],
+  client: ContentBlobClient,
+  now = new Date(),
+) {
+  const db = getDb();
+  const uniqueOwners = [...new Set(owners)];
+  if (uniqueOwners.length === 0) return { attempted: 0, failed: 0 };
   const intents = await db
     .select()
     .from(contentDeletions)
     .where(
       and(
         isNull(contentDeletions.completedAt),
-        inArray(contentDeletions.owner, owners),
+        inArray(contentDeletions.owner, uniqueOwners),
       ),
     )
     .orderBy(asc(contentDeletions.requestedAt))
