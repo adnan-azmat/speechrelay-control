@@ -17,6 +17,7 @@ import {
 import { freshDb } from "./helpers/db";
 import { formatTimestamp, getKeyStore } from "@/lib/keystore";
 import {
+  ledgerTotals,
   reconcileLedger,
   remainingSeconds,
   resolvePlaygroundAccount,
@@ -327,6 +328,67 @@ describe("playground lifetime ledger", () => {
         }),
       }),
     );
+  });
+
+  // #197 shows a visitor what is left. The figure comes from ledgerTotals,
+  // which skips the row lock that serialises issuance, while the refusal comes
+  // from reconcileLedger. Two readings of one allowance is exactly how a
+  // balance starts disagreeing with the gate that enforces it, so they are
+  // pinned to each other here rather than trusted to stay in step.
+  it("reads the same allowance without the lock as issuance enforces with it", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await db.insert(playgroundGrants).values([
+      {
+        keyId: "settled-1",
+        provider: "google",
+        providerAccountId: "g-123",
+        quotaAudioSeconds: 300,
+        settledAudioSeconds: 0,
+      },
+      {
+        keyId: "outstanding-1",
+        provider: "google",
+        providerAccountId: "g-123",
+        quotaAudioSeconds: 300,
+        settledAudioSeconds: 0,
+        state: "active",
+        expiresAt: new Date(NOW.getTime() + 60_000),
+      },
+    ]);
+    await putRecord("settled-1", 120, 300);
+    await putRecord("outstanding-1", 40, 300);
+
+    const read = await ledgerTotals(db, ACCOUNT, NOW);
+    const enforced = await reconcileLedger(db, ACCOUNT, NOW);
+    expect(read).toEqual(enforced);
+    // Not a vacuous pair of zeroes: one grant has settled and the other still
+    // reserves the rest of its grant.
+    expect(read.settled).toBe(160);
+    expect(read.reserved).toBe(260);
+  });
+
+  it("reports the allowance without writing, so a page view cannot settle a grant", async () => {
+    const { db } = await seed();
+    await enableStore();
+    await db.insert(playgroundGrants).values({
+      keyId: "k1",
+      provider: "google",
+      providerAccountId: "g-123",
+      quotaAudioSeconds: 300,
+      settledAudioSeconds: 0,
+    });
+    await putRecord("k1", 100, 300);
+
+    expect(await ledgerTotals(db, ACCOUNT, NOW)).toMatchObject({
+      settled: 100,
+    });
+    // The grant row and the ledger row are untouched: reading a balance is not
+    // a reconciliation, and the account route is called on every page load.
+    expect(
+      (await db.select().from(playgroundGrants))[0]?.settledAudioSeconds,
+    ).toBe(0);
+    expect(await db.select().from(playgroundLedger)).toHaveLength(0);
   });
 
   it("settles cumulative records by maximum, never by sum", async () => {

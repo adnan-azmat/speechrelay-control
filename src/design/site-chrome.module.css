@@ -13,6 +13,24 @@
   align-items: center;
   gap: var(--space-4);
 }
+
+/* Account state sits at the far end of the header on every site (#185). The
+   auto margin is what pushes it there; when the row wraps at a narrow width it
+   falls under the navigation rather than squeezing it. */
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+.accountName {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.accountAction {
+  font-size: var(--text-sm);
+}
 /* The lock-ups (#195). Horizontal is the header; stacked is a centred entry
    point. Both are one link, so the mark and the word are never separately
    clickable, and the word supplies the accessible name for the mark. */

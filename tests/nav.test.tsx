@@ -1,15 +1,30 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import RootLayout from "@/app/layout";
 import { SITES } from "@/design/sites";
 
+// The root layout reads the session so the header can carry the account on
+// every route (#185), which makes it async and dependent on a request context.
+// The session lookup is the one thing mocked; everything else is the real
+// layout, because what is being checked here is the chrome it renders.
+const user = vi.hoisted(() => ({
+  current: null as { id: string; email: string; name: string | null } | null,
+}));
+vi.mock("@/lib/auth/session", () => ({
+  getSessionUserFromCookies: async () => user.current,
+}));
+
+const { default: RootLayout } = await import("@/app/layout");
+
+async function render() {
+  return renderToStaticMarkup(
+    await RootLayout({ children: <h1>Dashboard</h1> }),
+  );
+}
+
 describe("site navigation", () => {
-  it("wraps every page in the shared header with a skip target", () => {
-    const html = renderToStaticMarkup(
-      <RootLayout>
-        <h1>Dashboard</h1>
-      </RootLayout>,
-    );
+  it("wraps every page in the shared header with a skip target", async () => {
+    user.current = null;
+    const html = await render();
     const app = SITES.find((site) => site.id === "app");
     expect(html).toContain('aria-label="Site"');
     expect(html).toContain(`href="${app?.href}" aria-current="page"`);
@@ -17,5 +32,24 @@ describe("site navigation", () => {
     expect(html.match(/<main /g) ?? []).toEqual(["<main "]);
     for (const site of SITES.filter((site) => !site.live))
       expect(html).not.toContain(site.href);
+  });
+
+  it("offers the sign-in route to a visitor it does not know", async () => {
+    user.current = null;
+    const html = await render();
+    expect(html).toContain('href="/signin"');
+    expect(html).not.toContain("Sign out");
+  });
+
+  it("names a signed-in visitor and signs them out with a post, never a link", async () => {
+    user.current = { id: "u1", email: "ada@example.test", name: "Ada" };
+    const html = await render();
+    expect(html).toContain("Ada");
+    expect(html).toContain('href="/dashboard"');
+    // This origin holds the session cookie: a sign-out a cross-site request
+    // could trigger by following a link is exactly what #132 is about.
+    expect(html).toContain("<form");
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*>Sign out<\/button>/);
+    expect(html).not.toContain("ada@example.test");
   });
 });

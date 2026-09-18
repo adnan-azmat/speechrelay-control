@@ -71,12 +71,63 @@ export function SiteLockup({
   );
 }
 
+/* Account state in the header (#185). The four sites know different things:
+   speechrelay-www and speechrelay-docs are static, have no auth and may make no
+   network call, so they can offer the route but can never say who you are;
+   speechrelay-play learns it from the dashboard's read-only account route; and
+   speechrelay-control knows it from the session. So the header takes a slot and
+   each site fills it, while these two components keep the shape identical
+   everywhere — that is the whole point of putting it in the chrome. */
+export function AccountSignIn({ href }: { href: string }) {
+  return (
+    <a className={styles.accountAction} href={href}>
+      Sign in
+    </a>
+  );
+}
+
+export function AccountSignedIn({
+  name,
+  dashboardHref,
+  signOutHref,
+  signOut,
+}: {
+  name: string | null;
+  dashboardHref: string;
+  /** Where "Sign out" goes when it is a link. Ignored if `signOut` is given. */
+  signOutHref?: string;
+  /** A caller's own sign-out control. `speechrelay-control` holds the session
+      cookie, so it signs out with a form POST rather than a link a cross-site
+      request could trigger; `speechrelay-play` holds no session and links to
+      the dashboard's confirmation page instead. The shape stays the same
+      either way, which is the reason this lives in the chrome at all. */
+  signOut?: ReactNode;
+}) {
+  return (
+    <>
+      {/* The name is the label for the two actions beside it, not a heading:
+          a reader who cannot see the grouping still hears whose account it is. */}
+      <span className={styles.accountName}>{name ?? "Your account"}</span>
+      <a className={styles.accountAction} href={dashboardHref}>
+        Dashboard
+      </a>
+      {signOut ?? (
+        <a className={styles.accountAction} href={signOutHref}>
+          Sign out
+        </a>
+      )}
+    </>
+  );
+}
+
 export function SiteHeader({
   current,
   secondaryNav,
+  account,
 }: {
   current: SiteId;
   secondaryNav?: ReactNode;
+  account?: ReactNode;
 }) {
   return (
     <header className={styles.header}>
@@ -100,6 +151,11 @@ export function SiteHeader({
               ))}
             </ul>
           </nav>
+          {account ? (
+            <nav className={styles.account} aria-label="Account">
+              {account}
+            </nav>
+          ) : null}
         </div>
         {secondaryNav ? (
           <div className={styles.secondary}>{secondaryNav}</div>
@@ -109,14 +165,36 @@ export function SiteHeader({
   );
 }
 
+/* Every site's footer used to be the word "SpeechRelay" and nothing else, so a
+   reader who got to the bottom of the playground or the docs had no way on
+   except the browser's back button (#185). It now carries the same surfaces the
+   header does, which costs nothing and is the second place people look. */
 export function SiteFooter({
   legalLinks,
+  current,
 }: {
   legalLinks?: readonly { href: string; label: string }[];
+  current?: SiteId;
 }) {
   return (
     <footer className={styles.footer}>
       <div className={styles.footerInner}>
+        {current ? (
+          <nav aria-label="Surfaces">
+            <ul className={styles.navList}>
+              {SITES.filter((site) => site.live).map((site) => (
+                <li key={site.id}>
+                  <a
+                    href={site.href}
+                    aria-current={site.id === current ? "page" : undefined}
+                  >
+                    {site.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        ) : null}
         {legalLinks ? (
           <nav aria-label="Legal">
             <ul className={styles.legalList}>

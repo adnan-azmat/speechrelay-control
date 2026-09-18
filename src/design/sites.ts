@@ -8,6 +8,13 @@ export type Site = {
   live: boolean;
 };
 
+/** A surface's origin, for the sites that need to link into another one. */
+export function siteHref(id: SiteId): string {
+  const site = SITES.find((entry) => entry.id === id);
+  if (!site) throw new Error(`no site ${id}`);
+  return site.href;
+}
+
 export const SITES: readonly Site[] = [
   {
     id: "www",

@@ -6,6 +6,7 @@ import {
   apiKeys,
   playgroundAttempts,
   playgroundGrants,
+  playgroundLedger,
   sessions,
   users,
 } from "@/db/schema";
@@ -53,6 +54,11 @@ describe("playground account check", () => {
       (await db.select().from(apiKeys)).length,
       (await db.select().from(playgroundGrants)).length,
       (await db.select().from(playgroundAttempts)).length,
+      // The ledger too: the allowance figure this route now reports (#197) is
+      // read with ledgerTotals precisely so it does not take reconcileLedger's
+      // row lock or write its row. Swapping one for the other would serialise
+      // every playground page load behind issuance, and this is what notices.
+      (await db.select().from(playgroundLedger)).length,
     ];
     const before = await counts();
     for (let i = 0; i < 3; i += 1) {
@@ -68,6 +74,9 @@ describe("playground account check", () => {
         signed_in: true,
         name: "Ada",
         provider: "github",
+        // null, not 0: with no key store configured here the allowance cannot
+        // be read, and "no figure to show" must never read as "none left".
+        remaining_seconds: null,
       });
       expect(text).not.toContain("ada@example.test");
       expect(response.headers.get("access-control-allow-origin")).toBe(PLAY);
