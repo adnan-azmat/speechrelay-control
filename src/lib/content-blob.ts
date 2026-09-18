@@ -33,6 +33,15 @@ export function contentPrefix() {
   return process.env.AZURE_CONTENT_PREFIX || "content/v1";
 }
 
+/**
+ * The release keeps storage disabled until the end-to-end launch proof is
+ * complete. Credentials alone are not a product capability: the release must
+ * opt in explicitly so the dashboard cannot promise history early.
+ */
+export function contentStorageIsLive() {
+  return process.env.CONTENT_STORAGE_LIVE === "true";
+}
+
 export function quoteSegment(value: string) {
   return encodeURIComponent(value).replace(
     /[!'()*]/g,

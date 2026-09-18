@@ -22,7 +22,12 @@ export default async function UsagePage({
   const organization =
     organizations.find((org) => org.id === params.org) ?? organizations[0];
   if (!organization) throw new Error("Authenticated user has no organization");
-  const usage = await listUsageKeys(user, organization.id);
+  let usage: Awaited<ReturnType<typeof listUsageKeys>> | null;
+  try {
+    usage = await listUsageKeys(user, organization.id);
+  } catch {
+    usage = null;
+  }
 
   return (
     <>
@@ -37,7 +42,18 @@ export default async function UsagePage({
           }))}
         />
       </nav>
-      <UsageTable {...usage} />
+      {usage ? (
+        <UsageTable
+          {...usage}
+          state={
+            usage.keys.some((key) => key.consumed_audio_seconds > 0)
+              ? "ready"
+              : "empty"
+          }
+        />
+      ) : (
+        <UsageTable projects={[]} keys={[]} state="failed" />
+      )}
     </>
   );
 }

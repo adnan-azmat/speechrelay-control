@@ -37,7 +37,7 @@ describe("dashboard requests", () => {
     ).toEqual({
       ok: true,
       sessions: [],
-      complete: false,
+      sync: "failed",
       nextCursor: null,
     });
     expect(
@@ -45,7 +45,18 @@ describe("dashboard requests", () => {
     ).toEqual({
       ok: true,
       sessions: [],
-      complete: true,
+      sync: "complete",
+      nextCursor: null,
+    });
+    expect(
+      await loadHistory(
+        null,
+        respond(200, { sessions: [], sync: "unconfigured" }),
+      ),
+    ).toEqual({
+      ok: true,
+      sessions: [],
+      sync: "unconfigured",
       nextCursor: null,
     });
     expect(await loadHistory(null, offline())).toEqual({ ok: false });
@@ -130,6 +141,16 @@ describe("history panel", () => {
     expect(html).toContain("Loading session history");
     expect(html).not.toContain("No sessions stored yet");
     expect(html).toContain('href="/dashboard/settings"');
+  });
+
+  it("distinguishes storage that is not live from a confirmed empty store", () => {
+    const notLive = renderToStaticMarkup(<HistoryPanel />);
+    expect(notLive).toContain(
+      "Session history isn&#x27;t available yet. Playground sessions are not saved today.",
+    );
+
+    const live = renderToStaticMarkup(<HistoryPanel storageLive />);
+    expect(live).not.toContain("Playground sessions are not saved today");
   });
 });
 

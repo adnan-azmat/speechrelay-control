@@ -16,7 +16,7 @@ export type HistoryResult =
   | {
       ok: true;
       sessions: HistorySession[];
-      complete: boolean;
+      sync: "complete" | "unconfigured" | "failed";
       nextCursor: string | null;
     }
   | { ok: false };
@@ -50,11 +50,14 @@ export async function loadHistory(
     next_cursor?: string | null;
   } | null;
   if (!body || !Array.isArray(body.sessions)) return { ok: false };
-  // Only a completed storage check can confirm that nothing is stored.
+  const sync = body.sync;
+  if (sync !== "complete" && sync !== "unconfigured" && sync !== "failed") {
+    return { ok: false };
+  }
   return {
     ok: true,
     sessions: body.sessions,
-    complete: body.sync === "complete",
+    sync,
     nextCursor: body.next_cursor ?? null,
   };
 }

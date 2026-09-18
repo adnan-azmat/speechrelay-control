@@ -176,6 +176,70 @@ describe("dashboard usage and quota", () => {
       ]),
     ).toEqual({ consumed: 35, quota: 30, remaining: 0, overage: 5 });
   });
+
+  it("explains why an empty usage view has no percentage", () => {
+    const markup = renderToStaticMarkup(
+      <UsageTable projects={[]} keys={[]} now={now} />,
+    );
+    expect(markup).toContain("Usage reporting will appear here");
+    expect(markup).toContain("no usage period has started yet");
+    expect(markup).not.toContain("% used");
+  });
+
+  it("does not turn an unmetered key into a zero-usage percentage", () => {
+    const markup = renderToStaticMarkup(
+      <UsageTable
+        projects={[{ id: "project-id", name: "Project" }]}
+        keys={[
+          {
+            key_id: "key",
+            label: "Key",
+            project_id: "project-id",
+            revoked_at: null,
+            quota_audio_seconds: 100,
+            consumed_audio_seconds: 0,
+            expires_at: null,
+            scopes: "asr",
+          },
+        ]}
+        now={now}
+      />,
+    );
+    expect(markup).toContain("no usage period has started yet");
+    expect(markup).not.toContain("0.0% used");
+  });
+
+  it("shows the reporting period and a named local as-of time with data", () => {
+    const markup = renderToStaticMarkup(
+      <UsageTable
+        projects={[{ id: "project-id", name: "Project" }]}
+        keys={[
+          {
+            key_id: "key",
+            label: "Key",
+            project_id: "project-id",
+            revoked_at: null,
+            quota_audio_seconds: 100,
+            consumed_audio_seconds: 25,
+            expires_at: null,
+            scopes: "asr",
+          },
+        ]}
+        now={now}
+      />,
+    );
+    expect(markup).toContain("Period: since each key was issued");
+    expect(markup).toContain('dateTime="2026-08-29T12:00:00.000Z"');
+    expect(markup).toMatch(/\(.*\)/);
+  });
+
+  it("keeps a failed usage read distinct from an empty one", () => {
+    const markup = renderToStaticMarkup(
+      <UsageTable projects={[]} keys={[]} state="failed" />,
+    );
+    expect(markup).toContain("Usage reporting could not be loaded");
+    expect(markup).not.toContain("no usage period has started yet");
+  });
 });
 
 describe("dashboard retention panel", () => {

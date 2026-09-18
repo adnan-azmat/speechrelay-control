@@ -12,6 +12,22 @@ import {
   type HistorySession,
 } from "./requests";
 
+type SyncStatus = "complete" | "unconfigured" | "failed";
+
+function localDateTime(value: string | Date) {
+  const date = new Date(value);
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const label = new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(date);
+  return `${label} (${timeZone})`;
+}
+
 function retentionLabel(seconds: RetentionSeconds) {
   return seconds === 0 ? "Off" : `${seconds / 86400} days`;
 }
@@ -22,9 +38,13 @@ type Transcript = {
   text: string;
 } | null;
 
-export function HistoryPanel() {
+export function HistoryPanel({
+  storageLive = false,
+}: {
+  storageLive?: boolean;
+}) {
   const [sessions, setSessions] = useState<HistorySession[] | null>(null);
-  const [complete, setComplete] = useState(false);
+  const [sync, setSync] = useState<SyncStatus>("unconfigured");
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -44,7 +64,7 @@ export function HistoryPanel() {
     setLoadFailed(!result.ok);
     if (result.ok) {
       setSessions(result.sessions);
-      setComplete(result.complete);
+      setSync(result.sync);
       setNextCursor(result.nextCursor);
     }
   }, [run]);
@@ -78,7 +98,7 @@ export function HistoryPanel() {
       return;
     }
     setSessions((current) => [...(current ?? []), ...result.sessions]);
-    setComplete(result.complete);
+    setSync(result.sync);
     setNextCursor(result.nextCursor);
   }
 
@@ -136,7 +156,10 @@ export function HistoryPanel() {
     );
   }
 
-  const emptyConfirmed = complete && sessions?.length === 0;
+  const emptyConfirmed =
+    storageLive && sync === "complete" && sessions?.length === 0;
+  const storageUnavailable = !storageLive;
+  const syncUnavailable = storageLive && !loadFailed && sync !== "complete";
   return (
     <section aria-labelledby="session-history-heading">
       <h2 id="session-history-heading">Session history</h2>
@@ -151,13 +174,29 @@ export function HistoryPanel() {
             : "Unable to load session history."}
         </p>
       ) : null}
-      {!loading && sessions && !complete ? (
+      {storageUnavailable ? (
+        <>
+          <p>
+            Session history isn&apos;t available yet. Playground sessions are
+            not saved today.
+          </p>
+          <p>
+            Download a transcript before you leave the playground — it is the
+            only copy.{" "}
+            <Link href="https://play.speechrelay.online">
+              Open the playground
+            </Link>
+            .
+          </p>
+        </>
+      ) : null}
+      {!loading && syncUnavailable ? (
         <p>
           Stored sessions could not be checked just now, so recent sessions may
           be missing from this list.
         </p>
       ) : null}
-      {!loading && (loadFailed || (sessions && !complete)) ? (
+      {!loading && (loadFailed || syncUnavailable) ? (
         <button type="button" onClick={() => void refresh()}>
           Retry loading history
         </button>
@@ -184,7 +223,11 @@ export function HistoryPanel() {
                 return (
                   <Fragment key={id}>
                     <tr>
-                      <td>{new Date(session.started_at).toLocaleString()}</td>
+                      <td>
+                        <time dateTime={session.started_at}>
+                          {localDateTime(session.started_at)}
+                        </time>
+                      </td>
                       <td>{session.mode}</td>
                       <td>{session.audio_seconds} seconds</td>
                       <td>{retentionLabel(session.retention_seconds)}</td>
