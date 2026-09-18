@@ -58,8 +58,13 @@ chrome are never mistaken for each other.
   ring is always an offset outline, never a fill. That is how the two roles
   stay distinct without spending a second hue.
 - **Capturing** is the red, and it appears only while audio is actually
-  arriving. It is not a decorative accent and it is not an error colour —
-  `--color-highlight` is the page-level caution that shares its value.
+  arriving. It is a state of the _session_, not of the page.
+- **Success, danger and info** are the three states a page reports about
+  itself. Danger shares the capture red, because a page gets one "look here
+  now" colour and a second red would weaken both. Success is deliberately not
+  the accent green: a success note and a link appear in the same view, so they
+  cannot be the same colour, and `tests/contrast.test.ts` holds them at least
+  60 degrees of hue apart. None of the three is ever the only cue.
 - **Speaker** is a set of eight, because one audio may carry one to eight
   speakers (owner, 2026-09-18). Nothing visual may encode two, or four.
 - Everything else is paper, ink and rule. Colour is how you point at the one
@@ -96,8 +101,15 @@ value changed without re-measuring fails the suite rather than the page.
 | `--color-accent-ink` on the accent | 7.06:1  | 8.63:1  | 4.5   |
 | `--color-live`                     | 4.79:1  | 5.18:1  | 4.5   |
 | `--color-live-ink` on live         | 5.53:1  | 6.17:1  | 4.5   |
+| `--color-success`                  | 5.47:1  | 8.86:1  | 4.5   |
+| `--color-danger`                   | 4.79:1  | 5.18:1  | 4.5   |
+| `--color-info`                     | 6.85:1  | 7.47:1  | 4.5   |
 | `--color-control-border`           | 3.45:1  | 3.44:1  | 3.0   |
 | eight speakers, worst of the set   | 4.97:1  | 6.63:1  | 4.5   |
+
+Each state colour also has an ink for text written on top of it, and those
+pairs are measured too: success 6.31:1 paper / 10.55:1 ink, danger 5.53:1 /
+6.17:1, info 7.91:1 / 8.90:1.
 
 `--color-border` is about 1.3:1 in both modes and is excluded deliberately: it
 is a rule, not a control edge or text, and nothing that must be perceived may
@@ -218,6 +230,35 @@ about the content.
   rectangle, the page has no hierarchy and reads as a template.
 - One border-radius applied to everything regardless of role is the same
   mistake in a different property.
+
+## The control contract
+
+Every control on every site — button, link styled as a button, chip, field —
+obeys this. `site-chrome.module.css`'s `.button` and `.buttonSecondary` are the
+reference implementation; copy their behaviour rather than inventing a second
+one.
+
+- **Geometry comes from tokens.** `--control-radius` is the corner and
+  `--control-height` is the minimum height. There is no `--radius-pill` any
+  more: the owner retired the 999px pill on 2026-09-18, and nothing else sets a
+  radius on a control.
+- **The edge is `--color-control-border`**, never `--color-border`.
+- **Default.** A primary control is filled with the accent and writes in
+  `--color-accent-ink`. A secondary one is the page with a control edge. There
+  is at most one primary control in a view.
+- **Hover** darkens the edge to `--color-text`, and a secondary control also
+  takes the inset surface. A filled control does not underline itself.
+- **Active** shifts the label down one pixel. That is the whole press feedback,
+  and it needs no animation.
+- **Disabled** drops the fill for the inset surface with muted text, set in
+  `base.css` for `button:disabled` and `[aria-disabled="true"]`. It does not
+  dim, because a control a reader cannot act on is exactly when they need to
+  read what it would have done.
+- **Focus** draws `--focus-ring` at `--focus-ring-offset`, outside the
+  control's own edge, on every surface including a filled one.
+
+Every state changes something besides colour: hover moves the edge, active
+moves the label, disabled removes the fill, focus adds a ring.
 
 ## Motion and interaction
 

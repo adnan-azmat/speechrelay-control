@@ -13,15 +13,51 @@
   align-items: center;
   gap: var(--space-4);
 }
-/* The wordmark is set in the serif that sets the transcript. The mark itself
-   and the horizontal and stacked lock-ups are #195. */
-.wordmark {
+/* The lock-ups (#195). Horizontal is the header; stacked is a centred entry
+   point. Both are one link, so the mark and the word are never separately
+   clickable, and the word supplies the accessible name for the mark. */
+.lockup,
+.lockupStacked {
+  display: inline-flex;
+  align-items: center;
   color: var(--color-text);
-  font-family: var(--font-serif);
+  text-decoration: none;
+}
+/* The lock-up carries the type size and everything in it is sized in ems, so
+   the mark and the word stay in proportion wherever the lock-up is placed. */
+.lockup {
+  gap: var(--space-2);
   font-size: var(--text-lg);
+}
+.lockupStacked {
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--text-xl);
+}
+
+/* The wordmark is set in the serif that sets the transcript. */
+.wordmark {
+  font-family: var(--font-serif);
   font-weight: 600;
   letter-spacing: -0.01em;
-  text-decoration: none;
+}
+
+/* 1.2em is a little above the serif's cap height, so the four turns bracket
+   the word rather than sitting inside it. */
+.mark {
+  width: 1.2em;
+  height: 1.2em;
+  flex-shrink: 0;
+}
+.lockupStacked .mark {
+  width: 2em;
+  height: 2em;
+}
+.markTurn {
+  stroke: currentColor;
+}
+.markSpeaker {
+  stroke: var(--color-accent);
 }
 .navList,
 .legalList {
@@ -52,15 +88,22 @@
   border-top: 1px solid var(--color-border);
   color: var(--color-muted);
 }
+/* The reference implementation of the control contract written in
+   DESIGN_PRINCIPLES.md. Every state changes something other than colour alone:
+   hover and active change the surface AND shift the label, disabled removes
+   the fill, and focus adds a ring outside the control's own edge. */
 .button,
 .buttonSecondary {
-  display: inline-block;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border-radius: var(--control-radius);
   font-weight: 700;
   text-decoration: none;
 }
 .button {
+  border: 1px solid var(--color-accent);
   background: var(--color-accent);
   color: var(--color-accent-ink);
 }
@@ -69,4 +112,17 @@
 .buttonSecondary {
   border: 1px solid var(--color-control-border);
   color: var(--color-text);
+}
+.button:hover,
+.buttonSecondary:hover {
+  border-color: var(--color-text);
+}
+.buttonSecondary:hover {
+  background: var(--color-surface-inset);
+}
+/* Pressing moves the label by a pixel, which is the cheapest honest "that
+   registered" there is and costs no animation. */
+.button:active,
+.buttonSecondary:active {
+  transform: translateY(1px);
 }

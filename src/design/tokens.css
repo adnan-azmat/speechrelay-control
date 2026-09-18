@@ -67,11 +67,21 @@
   --color-live: #b03a2b; /* 4.79:1 */
   --color-live-ink: #f7f5f0; /* 5.53:1 on live */
 
-  /* Attention — a caution note or a field that needs fixing. It shares the
-     capture red because both mean "look here now"; the difference is that one
-     is a state of the session and the other is a state of the page. */
-  --color-highlight: #b03a2b; /* 4.79:1 */
-  --color-highlight-ink: #f7f5f0; /* 5.53:1 */
+  /* The three states a page reports about itself (#192). Each is a state of
+     the page, never of the session: --color-live above is the session one, and
+     merging them would make "audio is arriving" and "this failed" the same
+     signal. None of them is ever the only cue — every state carries words.
+
+     Danger shares the capture red, because a page has one "look here now"
+     colour and spending a second red on it would weaken both. Success is
+     deliberately not the accent green: a success note and a link appear in the
+     same view, so they cannot be the same colour. */
+  --color-success: #3f6420; /* 5.47:1 */
+  --color-success-ink: #f7f5f0; /* 6.31:1 on success */
+  --color-danger: #b03a2b; /* 4.79:1 */
+  --color-danger-ink: #f7f5f0; /* 5.53:1 on danger */
+  --color-info: #2b4c7e; /* 6.85:1 */
+  --color-info-ink: #f7f5f0; /* 7.91:1 on info */
 
   /* One audio may carry one to eight speakers (owner, 2026-09-18), so the set
      is eight. Eight hues cannot be told apart at a glance and are not asked
@@ -114,8 +124,22 @@
   --space-7: 3rem;
   --space-8: 4rem;
   --radius: 8px;
-  --radius-pill: 999px;
   --measure: 68ch;
+
+  /* Controls. The old kit drew every button as a 999px pill; the owner retired
+     it on 2026-09-18 in favour of the near-square corner the Transcript sheet
+     draws, which is the corner of a printed form rather than of a chat app.
+     There is no --radius-pill any more: a control takes --control-radius and
+     nothing else sets a radius on one. */
+  --control-radius: 3px;
+  /* 2.5rem is 40px at the default text size, which keeps a control's hit area
+     above the 24px minimum with room for the focus ring around it. */
+  --control-height: 2.5rem;
+  /* A ring, never a fill. The offset is part of the ring: without it the
+     outline sits on the control's own edge and the two read as one thicker
+     border. */
+  --focus-ring: 3px solid var(--color-focus);
+  --focus-ring-offset: 3px;
 }
 
 /* Ink — the same document after dark, for the playground and the dashboard.
@@ -143,8 +167,12 @@
   --color-live: #e8705c; /* 5.18:1 */
   --color-live-ink: #12120f; /* 6.17:1 on live */
 
-  --color-highlight: #e8705c; /* 5.18:1 */
-  --color-highlight-ink: #12120f; /* 6.17:1 */
+  --color-success: #b0cc82; /* 8.86:1 */
+  --color-success-ink: #12120f; /* 10.55:1 on success */
+  --color-danger: #e8705c; /* 5.18:1 */
+  --color-danger-ink: #12120f; /* 6.17:1 on danger */
+  --color-info: #93b4ea; /* 7.47:1 */
+  --color-info-ink: #12120f; /* 8.90:1 on info */
 
   /* Worst pair 6.63:1, on the sheet. */
   --color-speaker-1: #6fbfa3; /* 7.25:1 */

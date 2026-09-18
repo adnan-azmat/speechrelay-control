@@ -73,9 +73,19 @@ img {
   max-width: 100%;
   height: auto;
 }
+/* A disabled control drops its fill instead of fading out. Dimming is the
+   usual treatment and it takes the label under the contrast floor, which is
+   exactly when a reader needs to know what the control would have done. */
+button:disabled,
+[aria-disabled="true"] {
+  border-color: var(--color-control-border);
+  background: var(--color-surface-inset);
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
 /* A ring, never a fill: that is what tells the focus colour apart from the
    same colour used on a primary button. */
 :focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 3px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }

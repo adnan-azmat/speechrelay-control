@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round">
+  <!-- The compact mark: three transcript turns, the drawing in site-chrome.tsx.
+       A tab strip has no page behind it, so the icon carries both modes itself —
+       paper ink and accent by default, the ink mode's pair after dark. -->
+  <style>
+    .turn { stroke: #1a1a18; }
+    .speaker { stroke: #1f5d4c; }
+    @media (prefers-color-scheme: dark) {
+      .turn { stroke: #f4f2ec; }
+      .speaker { stroke: #6fbfa3; }
+    }
+  </style>
+  <line class="turn" x1="3.3" y1="6.8" x2="15.5" y2="6.8" />
+  <line class="speaker" x1="8.5" y1="12" x2="20.7" y2="12" />
+  <line class="turn" x1="3.3" y1="17.2" x2="13" y2="17.2" />
+</svg>

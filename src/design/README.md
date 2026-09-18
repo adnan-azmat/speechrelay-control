@@ -4,4 +4,19 @@ This file is the mechanics: supplier, vendoring, pins. What the design should lo
 
 The supplier of this directory is `speechrelay-www`. The copies in `speechrelay-control`, `speechrelay-play`, `speechrelay-docs` and `speechrelay-status` are vendored from it byte-for-byte: change the design system in `speechrelay-www` first, commit it there, then update each consumer. The five public apps are separate repositories and separate Vercel projects, there is no private package registry, and publishing a public npm package is an outward-facing action that has not been authorised, which is why the files are copied rather than imported.
 
+## Brand assets
+
+`icon.svg`, `apple-icon.png`, `favicon.ico` and `opengraph-image.png` are the icons and the share card (#152). They live here so all five sites show the same mark, but Next serves them by file name from `src/app/`, so each repository also keeps a copy there and its `tests/brand-assets.test.ts` fails if the two drift. `speechrelay-control` takes the icons and no share card on purpose: it is `noindex` (#131) and nothing should encourage sharing a dashboard link. `speechrelay-status` is not deployed and has the icons so it matches the others the day it is.
+
+All four come from the one owner-approved drawing — transcript turns, alternately indented on a 24-unit grid, `stroke-width` 2.6 with round caps — whose authority is `SiteMark` in `site-chrome.tsx`. Changing the drawing goes back to the owner.
+
+- `icon.svg` is the three-turn compact form, written by hand. It carries both modes itself in a `prefers-color-scheme` block, because a tab strip has no page behind it to take a mode from.
+- `apple-icon.png` is those three turns on a paper tile, because an app icon is composited onto a background the design does not control.
+- `favicon.ico` is **not** a scaled-down vector: at 16px the round caps and the gaps between turns smudge together, so its 16 and 32px bitmaps have their bars placed on whole pixels.
+- `opengraph-image.png` is the four-turn mark with the wordmark and the site description, set in Source Serif 4 at 600 and converted to outlines so the card depends on no installed font. It carries no number and no claim, as the content rule requires of anything published.
+
+They were made with a throwaway script — fontTools to instance the variable font and take glyph outlines, `rsvg-convert` to rasterise, Pillow for the two bitmaps. It is not committed: it needs Python, librsvg and Pillow, none of which this repository has or should gain. Redrawing these is rare and deliberate, and the geometry above with `SiteMark` is everything needed to do it again.
+
+## Pins
+
 `manifest.json` is not copied. In each repository it records the file hashes and, under `supplier.revision`, the supplier commit that copy was taken from (`null` in the supplier itself). `tests/design-system.test.ts` checks the local files against it offline. Only a comparison with the supplier shows that a copy still matches it, so in a consumer run `node scripts/vendor-pin.mjs check --supplier ../speechrelay-www`, and adopt a newer supplier commit with `node scripts/vendor-pin.mjs update --supplier ../speechrelay-www`. In the supplier, run `node scripts/vendor-pin.mjs rehash` after changing a file here.

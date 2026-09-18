@@ -82,13 +82,15 @@
   background: var(--color-bg);
 }
 
-/* Colour is never the only signal: the role and the words carry the state. */
+/* Colour is never the only signal: the role and the words carry the state.
+   The notice takes the info colour rather than the accent, which means "act"
+   and belongs to the buttons below it. */
 .error {
-  border-color: var(--color-highlight);
+  border-color: var(--color-danger);
 }
 
 .notice {
-  border-color: var(--color-accent);
+  border-color: var(--color-info);
 }
 
 .aside {
