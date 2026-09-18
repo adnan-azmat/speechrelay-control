@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, count, eq, gt, isNull, ne, or } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { apiKeys, memberships, playgroundGrants, projects } from "@/db/schema";
+import { describeError } from "@/lib/errors";
 import { error } from "@/lib/http";
 import {
   digest,
@@ -260,7 +261,13 @@ export async function POST(request: Request) {
       .update(playgroundGrants)
       .set({ state: "active" })
       .where(eq(playgroundGrants.keyId, issued.keyId));
-  } catch {
+  } catch (error) {
+    // #198: this catch was bare, so a live outage produced a 500 whose log line
+    // said nothing at all and could not be diagnosed from outside. Only the key
+    // store and the grant update run inside it, so naming the failure is enough
+    // to tell those two apart. describeError strips credential shapes; the
+    // plaintext token is never in scope here and must never be logged.
+    console.error("playground_token_projection_failed", describeError(error));
     return Response.json(
       { error: { code: "projection_failed", message: "Unable to issue key" } },
       { status: 500, headers: cors },

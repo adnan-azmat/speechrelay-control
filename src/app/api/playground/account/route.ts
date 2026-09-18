@@ -1,3 +1,4 @@
+import { describeError } from "@/lib/errors";
 import { error } from "@/lib/http";
 import { getSessionUser } from "@/lib/auth/session";
 import { getDb } from "@/db/client";
@@ -113,7 +114,11 @@ async function remainingForAccount(
   try {
     const totals = await ledgerTotals(getDb(), account, new Date());
     return remainingSeconds(config.lifetimeAudioSeconds, totals.charged);
-  } catch {
+  } catch (error) {
+    // Showing no figure is the right answer for the reader, but swallowing the
+    // reason is how a key-store outage stays invisible (#198). The page still
+    // says nothing; the deployment says why.
+    console.error("playground_allowance_unreadable", describeError(error));
     return null;
   }
 }
