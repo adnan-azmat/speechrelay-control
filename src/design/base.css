@@ -1,6 +1,6 @@
-:root {
-  color-scheme: dark;
-}
+/* Element defaults for the Transcript identity. `color-scheme` is set per mode
+   in tokens.css, not here, so a page gets the right native scrollbars and form
+   widgets from the one place that knows which mode it is in. */
 * {
   box-sizing: border-box;
 }
@@ -17,16 +17,24 @@ main {
   margin: 0 auto;
   padding: var(--space-7) 0;
 }
+/* Headings are set in the serif that sets the transcript, so the pages are
+   typographically the same document the product produces. Large sizes take
+   tighter tracking and leading than body text. */
 h1,
 h2,
 h3 {
+  font-family: var(--font-serif);
+  font-weight: 600;
   line-height: 1.2;
 }
 h1 {
   font-size: var(--text-3xl);
+  line-height: 1.1;
+  letter-spacing: -0.018em;
 }
 h2 {
   font-size: var(--text-2xl);
+  letter-spacing: -0.01em;
 }
 h3 {
   font-size: var(--text-xl);
@@ -37,7 +45,7 @@ a {
 code,
 pre {
   font-family: var(--font-mono);
-  background: var(--color-surface);
+  background: var(--color-surface-inset);
   border-radius: var(--radius);
 }
 code {
@@ -65,7 +73,9 @@ img {
   max-width: 100%;
   height: auto;
 }
+/* A ring, never a fill: that is what tells the focus colour apart from the
+   same colour used on a primary button. */
 :focus-visible {
-  outline: 3px solid var(--color-accent);
+  outline: 3px solid var(--color-focus);
   outline-offset: 3px;
 }

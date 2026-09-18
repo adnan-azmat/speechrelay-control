@@ -25,6 +25,90 @@ The audience is developers evaluating an API, and the primary job of every page
 is to let them find out quickly whether this does what they need and how to
 start.
 
+## The identity: Transcript
+
+The owner chose this direction on 2026-09-18 from three that were drawn
+(`dicon_serve/docs/DECISIONS.md`, "The identity is Transcript"). It is the
+reason the tokens have the values they have, and a reviewer should be able to
+read this section and predict what a new page ought to look like.
+
+**The argument.** What the product makes is a document. So the identity is a
+document: paper, ink, a serif for the words people read, and rules and indents
+instead of cards. Every competitor in this space is a dark console; this is the
+one that looks like the thing it produces. That is also the discipline — if a
+treatment would not appear in a printed interview transcript, it needs a reason
+to appear here.
+
+**Two modes, same document.** Paper is the default, and it is what
+`speechrelay-www` and `speechrelay-docs` use. Ink is the same document after
+dark, and the app surfaces — `speechrelay-play` and `speechrelay-control` — opt
+in by setting `data-mode="ink"` on `<html>`. Every token name carries the same
+job in both modes, so no page module ever branches on the mode. A change to
+either mode is checked in both.
+
+**Typefaces.** Source Serif 4 sets the words the product produces: headings,
+and transcript output. IBM Plex Sans runs the interface around them, and IBM
+Plex Mono sets code, timestamps and data. The split is the point — output and
+chrome are never mistaken for each other.
+
+**What each colour is for.** Every token has exactly one job:
+
+- **Act** is the green. Links, the primary button and the focus ring, and
+  nothing else. The focus ring shares the accent's value but not its form: a
+  ring is always an offset outline, never a fill. That is how the two roles
+  stay distinct without spending a second hue.
+- **Capturing** is the red, and it appears only while audio is actually
+  arriving. It is not a decorative accent and it is not an error colour —
+  `--color-highlight` is the page-level caution that shares its value.
+- **Speaker** is a set of eight, because one audio may carry one to eight
+  speakers (owner, 2026-09-18). Nothing visual may encode two, or four.
+- Everything else is paper, ink and rule. Colour is how you point at the one
+  thing that matters; most of a page should have none.
+
+**The two borders are not interchangeable.** `--color-border` is a rule between
+blocks. It is quiet on purpose, it measures about 1.3:1, and it may never draw
+the edge of a control. `--color-control-border` is that edge, and it clears the
+3:1 non-text floor on every surface. Using the block rule on a button is the
+defect #149 measured in the old palette.
+
+**What this design deliberately does not do.** No cards: a rule and an indent
+carry structure at a fraction of the visual cost, and identical rounded
+rectangles are how a page stops having hierarchy. No gradient, no shadow as
+decoration, no page-load entrance sequence. No colour-only state anywhere —
+every speaker turn carries the speaker's name beside its coloured rule, because
+eight hues cannot be told apart at a glance and nobody should have to. Past
+eight the set repeats and the name does the work alone.
+
+### Measured contrast
+
+WCAG 2.1, computed over every token pair, against each of the three surfaces
+the token can sit on; the figure below is the **worst** of those three, so a
+token is safe anywhere it is used. Text needs 4.5:1 and non-text marks need
+3:1. These numbers are not maintained by hand: `speechrelay-www`'s
+`tests/contrast.test.ts` parses `tokens.css` and re-measures every pair, so a
+value changed without re-measuring fails the suite rather than the page.
+
+| token                              | paper   | ink     | floor |
+| ---------------------------------- | ------- | ------- | ----- |
+| `--color-text`                     | 13.87:1 | 14.08:1 | 4.5   |
+| `--color-muted`                    | 5.49:1  | 6.33:1  | 4.5   |
+| `--color-accent`                   | 6.12:1  | 7.25:1  | 4.5   |
+| `--color-accent-ink` on the accent | 7.06:1  | 8.63:1  | 4.5   |
+| `--color-live`                     | 4.79:1  | 5.18:1  | 4.5   |
+| `--color-live-ink` on live         | 5.53:1  | 6.17:1  | 4.5   |
+| `--color-control-border`           | 3.45:1  | 3.44:1  | 3.0   |
+| eight speakers, worst of the set   | 4.97:1  | 6.63:1  | 4.5   |
+
+`--color-border` is about 1.3:1 in both modes and is excluded deliberately: it
+is a rule, not a control edge or text, and nothing that must be perceived may
+depend on it.
+
+Two values differ from the sheet the owner approved, both because the drawn
+number did not survive measurement against the inset surface: the paper control
+border moved from `#8f8878` (2.80:1 on the inset, under the floor) to
+`#807966`, and the ink one from `#6e6e66` (3.07:1, over the floor with no
+margin) to `#76766d`. Nothing else about the direction changed.
+
 ## Hard invariants — these are not style preferences
 
 These constrain every choice below. Breaking one is a defect, not a trade-off.
@@ -39,9 +123,11 @@ These constrain every choice below. Breaking one is a defect, not a trade-off.
   an open licence — for example the SIL Open Font License — may be used if its
   files are committed to the repository and served same-origin. Google Fonts,
   `next/font/google` and any other third-party font request stay forbidden
-  (owner, 2026-09-18). Until a typeface is chosen with the visual identity, the
-  stack is `--font-sans` and `--font-mono`, which are system stacks, so the
-  personality has to come from the setting.
+  (owner, 2026-09-18). Three faces are committed next to `tokens.css` under the
+  SIL Open Font License, with their notices in the `OFL-*.txt` files beside
+  them: Source Serif 4 and IBM Plex Sans as variable-weight Latin subsets, IBM
+  Plex Mono at one weight. Every stack still ends in a system fallback, which
+  is what renders during the `font-display: swap` period.
 - **No unmeasured claims.** No performance, accuracy, latency, capacity or
   comparison numbers that are not measured, no testimonials, no customer logos.
   On `speechrelay-www` the rule is stricter than it sounds:
@@ -61,7 +147,9 @@ These constrain every choice below. Breaking one is a defect, not a trade-off.
 
 ## Typography
 
-One family, used well, beats two used casually.
+Three families, each with a stated job: `--font-serif` for the words the
+product produces, `--font-sans` for the interface, `--font-mono` for code,
+timestamps and data. A fourth needs an argument, not a preference.
 
 - **Use the scale.** Sizes come from the `--text-*` tokens. If a page needs a
   size that is not in the scale, that is a signal to change the scale in the
@@ -74,8 +162,9 @@ One family, used well, beats two used casually.
   run the width of the viewport. This applies to transcript output too — the
   text the product generates is the most-read text on the site and deserves the
   most readable setting, not the widest container available.
-- **Give output its own voice.** Transcript text, code and data should be
-  typographically distinguishable from the interface chrome around them.
+- **Give output its own voice.** Transcript text takes `--font-serif`, code and
+  data take `--font-mono`, and the chrome around them stays in `--font-sans`.
+  That separation is the whole reason there are three families.
 
 Avoid these, which are the commonest tells of a generated page:
 

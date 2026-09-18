@@ -1,18 +1,103 @@
+/* The "Transcript" identity (owner, 2026-09-18). The reasoning and the full
+   contrast table are in DESIGN_PRINCIPLES.md; the ratios beside each token here
+   are WCAG 2.1, measured against every surface the token is used on, and the
+   number quoted is the worst of them.
+
+   Two modes. Paper is the default and is what speechrelay-www and
+   speechrelay-docs use. The app surfaces — speechrelay-play and
+   speechrelay-control — set `data-mode="ink"` on <html>. Both modes carry the
+   same token names with the same jobs, so no page module needs to know which
+   mode it is in. */
+
+/* Self-hosted, served from this origin. Third-party font requests are
+   forbidden (owner, 2026-09-18); these files are committed beside this one
+   under the SIL Open Font License, whose notices are the OFL-*.txt files in
+   this directory. The two variable faces carry a weight axis, so one file per
+   family covers every weight the design uses. */
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("./source-serif-4-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: swap;
+  src: url("./ibm-plex-sans-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+}
+
 :root {
-  --color-bg: #0b1120;
-  --color-surface: #131c2f;
-  --color-border: #22304d;
-  --color-text: #e8edf7;
-  --color-muted: #9fb0cc;
-  --color-accent: #8fb8ff;
-  --color-accent-ink: #071226;
-  --color-highlight: #ffcc74;
-  --color-highlight-ink: #29200e;
+  color-scheme: light;
+
+  /* Paper. A page, a sheet laid on it, and an inset cut into the sheet. */
+  --color-bg: #f4f2ec;
+  --color-surface: #fbfaf7;
+  --color-surface-inset: #e9e5dc;
+
+  /* A rule between blocks. Deliberately quiet: it separates, it does not
+     enclose, and it never draws the edge of a control. */
+  --color-border: #d9d3c7;
+  /* The edge of a control, which must be seen to be operated: 3.45:1 at
+     worst (on the inset), above the 3:1 non-text floor. The sheet drawn for
+     the owner used #8f8878, which measures 2.80:1 on the inset and would have
+     reproduced the very failure #149 found in the old palette. */
+  --color-control-border: #807966;
+
+  --color-text: #1a1a18; /* 13.87:1 */
+  --color-muted: #5c5a53; /* 5.49:1 */
+
+  /* Act. Links, the primary button, the focus ring — and nothing else. */
+  --color-accent: #1f5d4c; /* 6.12:1 */
+  --color-accent-ink: #f7f5f0; /* 7.06:1 on the accent */
+  /* The focus ring is the accent, told apart from a filled button by its
+     form: a ring is always an offset outline and never a fill. */
+  --color-focus: #1f5d4c;
+
+  /* Capturing. Shown only while audio is actually arriving. */
+  --color-live: #b03a2b; /* 4.79:1 */
+  --color-live-ink: #f7f5f0; /* 5.53:1 on live */
+
+  /* Attention — a caution note or a field that needs fixing. It shares the
+     capture red because both mean "look here now"; the difference is that one
+     is a state of the session and the other is a state of the page. */
+  --color-highlight: #b03a2b; /* 4.79:1 */
+  --color-highlight-ink: #f7f5f0; /* 5.53:1 */
+
+  /* One audio may carry one to eight speakers (owner, 2026-09-18), so the set
+     is eight. Eight hues cannot be told apart at a glance and are not asked
+     to be: every turn also carries the speaker's name, so the colour narrows
+     the search and the name settles it. Past eight the set repeats and the
+     name does the work alone. Worst pair 4.97:1, on the inset. */
+  --color-speaker-1: #1f5d4c; /* 6.12:1 */
+  --color-speaker-2: #2d4a8a; /* 6.80:1 */
+  --color-speaker-3: #9a4a12; /* 4.97:1 */
+  --color-speaker-4: #6b3a7a; /* 6.65:1 */
+  --color-speaker-5: #0f6070; /* 5.71:1 */
+  --color-speaker-6: #a32c3c; /* 5.60:1 */
+  --color-speaker-7: #963a6b; /* 5.36:1 */
+  --color-speaker-8: #3f4a57; /* 7.17:1 */
+
+  /* Source Serif sets the words the product produces; Plex Sans runs the
+     interface around them, so output and chrome are never mistaken for each
+     other. Each stack keeps a system fallback for the swap period. */
+  --font-serif: "Source Serif 4", Georgia, "Times New Roman", ui-serif, serif;
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial,
-    sans-serif;
+    "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    Roboto, Arial, sans-serif;
   --font-mono:
-    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    monospace;
+
   --text-xs: 0.8125rem;
   --text-sm: 0.9375rem;
   --text-base: 1rem;
@@ -31,4 +116,43 @@
   --radius: 8px;
   --radius-pill: 999px;
   --measure: 68ch;
+}
+
+/* Ink — the same document after dark, for the playground and the dashboard.
+   Every token keeps its job; only the values change. */
+:root[data-mode="ink"] {
+  color-scheme: dark;
+
+  --color-bg: #1a1a18;
+  --color-surface: #232320;
+  --color-surface-inset: #12120f;
+
+  --color-border: #35352f;
+  /* 3.44:1 at worst (on the sheet). The drawn sheet used #6e6e66, which
+     measures 3.07:1 there — over the floor, but with no margin left for the
+     surface it sits on. */
+  --color-control-border: #76766d;
+
+  --color-text: #f4f2ec; /* 14.08:1 */
+  --color-muted: #a8a49a; /* 6.33:1 */
+
+  --color-accent: #6fbfa3; /* 7.25:1 */
+  --color-accent-ink: #12120f; /* 8.63:1 on the accent */
+  --color-focus: #6fbfa3;
+
+  --color-live: #e8705c; /* 5.18:1 */
+  --color-live-ink: #12120f; /* 6.17:1 on live */
+
+  --color-highlight: #e8705c; /* 5.18:1 */
+  --color-highlight-ink: #12120f; /* 6.17:1 */
+
+  /* Worst pair 6.63:1, on the sheet. */
+  --color-speaker-1: #6fbfa3; /* 7.25:1 */
+  --color-speaker-2: #8faee8; /* 7.04:1 */
+  --color-speaker-3: #e0a166; /* 7.10:1 */
+  --color-speaker-4: #c99ad6; /* 6.81:1 */
+  --color-speaker-5: #6bc3d6; /* 7.81:1 */
+  --color-speaker-6: #f08c8c; /* 6.63:1 */
+  --color-speaker-7: #e094c0; /* 6.88:1 */
+  --color-speaker-8: #aab4be; /* 7.49:1 */
 }

@@ -13,10 +13,14 @@
   align-items: center;
   gap: var(--space-4);
 }
+/* The wordmark is set in the serif that sets the transcript. The mark itself
+   and the horizontal and stacked lock-ups are #195. */
 .wordmark {
   color: var(--color-text);
+  font-family: var(--font-serif);
   font-size: var(--text-lg);
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   text-decoration: none;
 }
 .navList,
@@ -60,7 +64,9 @@
   background: var(--color-accent);
   color: var(--color-accent-ink);
 }
+/* A control's edge takes the control border, not the block rule: the rule is
+   quiet on purpose and does not meet the 3:1 non-text floor. */
 .buttonSecondary {
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-control-border);
   color: var(--color-text);
 }
