@@ -11,6 +11,7 @@ import {
   singleFlight,
 } from "@/app/dashboard/requests";
 import { AccountDeletionPanel } from "@/app/dashboard/settings/account-deletion-panel";
+import { ApiAccessNotice } from "@/app/dashboard/api-access-notice";
 
 const respond = (status: number, body: unknown = {}) =>
   vi.fn(async () => Response.json(body, { status })) as unknown as typeof fetch;
@@ -18,6 +19,16 @@ const offline = () =>
   vi.fn(async () => {
     throw new TypeError("Failed to fetch");
   }) as unknown as typeof fetch;
+
+describe("dashboard API access gate (#190)", () => {
+  it("replaces key issuance with the waitlist while access is closed", () => {
+    const html = renderToStaticMarkup(<ApiAccessNotice />);
+    expect(html).toContain("API access isn&#x27;t open yet");
+    expect(html).toContain('href="https://www.speechrelay.online/waitlist"');
+    expect(html).toContain("Join the API waitlist");
+    expect(html).not.toContain("Issue key");
+  });
+});
 
 describe("dashboard requests", () => {
   it("never reports an unchecked store as confirmed empty history", async () => {

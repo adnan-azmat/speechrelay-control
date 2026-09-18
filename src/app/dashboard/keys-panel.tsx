@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ApiAccessNotice } from "./api-access-notice";
 
 type Key = {
   key_id: string;
@@ -12,9 +13,11 @@ type Key = {
 export function KeysPanel({
   projectId,
   keys,
+  apiAccess,
 }: {
   projectId: string;
   keys: Key[];
+  apiAccess: boolean;
 }) {
   const router = useRouter();
   const [label, setLabel] = useState("");
@@ -64,19 +67,25 @@ export function KeysPanel({
 
   return (
     <section>
-      <h3>Issue key</h3>
-      <form onSubmit={issue}>
-        <label>
-          Label{" "}
-          <input
-            value={label}
-            onChange={(event) => setLabel(event.target.value)}
-            required
-            maxLength={64}
-          />
-        </label>
-        <button type="submit">Issue key</button>
-      </form>
+      {apiAccess ? (
+        <>
+          <h3>Issue key</h3>
+          <form onSubmit={issue}>
+            <label>
+              Label{" "}
+              <input
+                value={label}
+                onChange={(event) => setLabel(event.target.value)}
+                required
+                maxLength={64}
+              />
+            </label>
+            <button type="submit">Issue key</button>
+          </form>
+        </>
+      ) : (
+        <ApiAccessNotice />
+      )}
       {error ? <p role="alert">{error}</p> : null}
       {token ? (
         <section>

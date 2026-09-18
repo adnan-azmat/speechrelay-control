@@ -25,10 +25,12 @@ import { POST as revoke } from "@/app/api/keys/[keyId]/revoke/route";
 import { createUser } from "@/lib/auth/provision";
 const run = promisify(execFile);
 afterEach(() => {
+  delete process.env.API_ACCESS_PLAN_CODES;
   delete process.env.KEYSTORE_FILE_PATH;
   delete process.env.KEYSTORE_BACKEND;
 });
 async function seed() {
+  process.env.API_ACCESS_PLAN_CODES = "free";
   const { db } = await freshDb();
   await db.insert(users).values({ id: "u1", email: "one@example.test" });
   const org = (
@@ -65,6 +67,25 @@ const req = (url: string, init?: RequestInit) =>
     },
   });
 describe("migrations and routes", () => {
+  it("refuses issuance while the API access setting is empty", async () => {
+    const { project } = await seed();
+    delete process.env.API_ACCESS_PLAN_CODES;
+    const response = (await issue(
+      req("http://x", {
+        method: "POST",
+        body: JSON.stringify({ label: "closed" }),
+      }),
+      { params: Promise.resolve({ projectId: project.id }) },
+    )) as Response;
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({
+      error: {
+        code: "api_access_closed",
+        message: "API access isn't open yet. Join the waitlist.",
+      },
+    });
+  });
+
   it("migrates and seeds plans", async () => {
     const { db } = await freshDb();
     expect(

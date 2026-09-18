@@ -1,6 +1,6 @@
 import { eq, and } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { apiKeys, memberships, projects } from "@/db/schema";
+import { apiKeys, memberships, organizations, projects } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth/session";
 import { error } from "@/lib/http";
 export async function memberProject(request: Request, projectId: string) {
@@ -8,8 +8,13 @@ export async function memberProject(request: Request, projectId: string) {
   if (!user)
     return { failure: error("unauthorized", "Authentication required", 401) };
   const rows = await getDb()
-    .select({ id: projects.id, organizationId: projects.organizationId })
+    .select({
+      id: projects.id,
+      organizationId: projects.organizationId,
+      planCode: organizations.planCode,
+    })
     .from(projects)
+    .innerJoin(organizations, eq(organizations.id, projects.organizationId))
     .innerJoin(
       memberships,
       and(

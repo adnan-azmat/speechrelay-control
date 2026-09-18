@@ -10,6 +10,7 @@ import {
   generateToken,
   getKeyStore,
 } from "@/lib/keystore";
+import { apiAccessForPlan } from "@/lib/api-access";
 export const runtime = "nodejs";
 
 class AccountDeletionInProgress extends Error {}
@@ -41,6 +42,13 @@ export async function POST(
   const { projectId } = await context.params;
   const access = await memberProject(request, projectId);
   if ("failure" in access) return access.failure;
+  if (!apiAccessForPlan(access.project.planCode)) {
+    return error(
+      "api_access_closed",
+      "API access isn't open yet. Join the waitlist.",
+      403,
+    );
+  }
   let body: unknown;
   try {
     body = await request.json();

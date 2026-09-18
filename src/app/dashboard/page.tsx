@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import chrome from "@/design/site-chrome.module.css";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
+import { apiAccessForPlan } from "@/lib/api-access";
 import { pageTitle } from "@/lib/page-title";
 import {
   listKeys,
@@ -86,7 +87,11 @@ export default async function DashboardPage({
         ) : (
           <p>No keys in this project yet.</p>
         )}
-        <KeysPanel projectId={project.id} keys={keys} />
+        <KeysPanel
+          projectId={project.id}
+          keys={keys}
+          apiAccess={apiAccessForPlan(organization.plan_code)}
+        />
       </section>
     </>
   );
