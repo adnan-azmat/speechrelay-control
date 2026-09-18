@@ -86,13 +86,12 @@ describe("sign-in page (#163)", () => {
     expect(render(["github"])).not.toContain('role="alert"');
   });
 
-  it("confirms a sign-out, unless an error needs saying instead", () => {
-    expect(signInMessage(undefined, "1")).toEqual({
-      tone: "notice",
-      text: "You are signed out.",
-    });
-    expect(signInMessage("AccessDenied", "1")?.tone).toBe("error");
-    expect(signInMessage(undefined, "yes")).toBeNull();
+  it("says nothing when there is nothing to say", () => {
+    // Signing out lands on the marketing site now (owner, 2026-09-18), so this
+    // page no longer carries a signed-out notice; only real errors speak.
+    expect(signInMessage(undefined)).toBeNull();
+    expect(signInMessage("")).toBeNull();
+    expect(signInMessage("AccessDenied")?.tone).toBe("error");
   });
 
   it("describes the account in the playground's words, never with an email", () => {

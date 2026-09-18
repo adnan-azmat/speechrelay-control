@@ -11,6 +11,7 @@ import {
   users,
 } from "@/db/schema";
 import { allowedRedirect } from "@/lib/playground";
+import { siteHref } from "@/design/sites";
 import { freshDb } from "./helpers/db";
 
 const PLAY = "https://play.speechrelay.online";
@@ -154,13 +155,17 @@ describe("return to the playground after sign-in", () => {
     ).toBe(404);
   });
 
-  it("allows only this app and the exact playground origin as a redirect", () => {
+  it("allows only this app, the exact playground and the marketing site", () => {
     const app = "https://app.speechrelay.online";
+    const marketing = siteHref("www");
     expect(allowedRedirect("/dashboard", app, PLAY)).toBe(`${app}/dashboard`);
     expect(allowedRedirect(`${app}/dashboard`, app, PLAY)).toBe(
       `${app}/dashboard`,
     );
     expect(allowedRedirect(PLAY, app, PLAY)).toBe(PLAY);
+    // Signing out lands on the marketing site (owner, 2026-09-18), so it is on
+    // the allowlist — as one exact origin, never as a subdomain wildcard.
+    expect(allowedRedirect(marketing, app, PLAY)).toBe(marketing);
     for (const crafted of [
       "https://attacker.example",
       `${PLAY}.attacker.example`,
@@ -168,9 +173,17 @@ describe("return to the playground after sign-in", () => {
       "http://play.speechrelay.online",
       "javascript:alert(1)",
       "not a url",
+      // The marketing origin's own near misses: a wildcard over
+      // speechrelay.online would have let all four of these through.
+      `${marketing}.attacker.example`,
+      `${marketing}@attacker.example`,
+      marketing.replace("https://", "http://"),
+      "https://unknown.speechrelay.online",
     ])
-      expect(allowedRedirect(crafted, app, PLAY)).toBe(app);
+      expect(allowedRedirect(crafted, app, PLAY), crafted).toBe(app);
     expect(allowedRedirect(PLAY, app, undefined)).toBe(app);
     expect(allowedRedirect(PLAY, app, "")).toBe(app);
+    // The marketing origin does not depend on the playground being configured.
+    expect(allowedRedirect(marketing, app, undefined)).toBe(marketing);
   });
 });

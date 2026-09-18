@@ -1,3 +1,5 @@
+import { siteHref } from "@/design/sites";
+
 export type PlaygroundConfig = {
   origin: string;
   tokenTtlSeconds: number;
@@ -73,10 +75,17 @@ export function playgroundExpiresAt(now: Date, ttlSeconds: number): Date {
 /**
  * Auth.js `callbacks.redirect`: where sign-in and sign-out may send the browser.
  *
- * Auth.js's default allows only this app's origin. The one addition is the
- * exact configured playground origin, so signing out from the playground can
- * return there. Anything else, including hosts that merely start with the
- * playground's name, falls back to this app.
+ * Auth.js's default allows only this app's origin. Two exact origins are added:
+ * the configured playground, so signing out from the playground can return
+ * there, and the marketing site, which is where signing out from the dashboard
+ * lands (owner, 2026-09-18). Both are compared as whole origins, so a host that
+ * merely begins with one of their names is not allowed, and anything else falls
+ * back to this app.
+ *
+ * The marketing origin is a fixed constant from the shared site list, never
+ * anything derived from the request, and it is deliberately not "any
+ * speechrelay.online subdomain" — a wildcard here would admit every surface,
+ * including ones this project does not control yet.
  */
 export function allowedRedirect(
   url: string,
@@ -89,6 +98,7 @@ export function allowedRedirect(
     if (target === baseUrl) return url;
     if (playgroundOrigin && target === new URL(playgroundOrigin).origin)
       return url;
+    if (target === new URL(siteHref("www")).origin) return url;
   } catch {
     // An unparseable URL or origin is not on the allowlist.
   }

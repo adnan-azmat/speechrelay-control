@@ -19,7 +19,7 @@ export default async function SignInPage({
     <SignInView
       providers={configuredProviders()}
       callbackUrl={signInCallback(params.callbackUrl)}
-      message={signInMessage(params.error, params.signedOut)}
+      message={signInMessage(params.error)}
       action={continueWithProvider}
     />
   );
