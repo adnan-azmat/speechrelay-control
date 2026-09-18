@@ -1,7 +1,7 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "2b1a435219f89f0ee71d4c31c661bbd5b50c1431"
+    "revision": "7a231c146fd6f3c415b0de47b4bdccc281479b90"
   },
   "revision": "2026-09-14.1",
   "files": {
@@ -18,10 +18,12 @@
     "icon.svg": "46d3621026297e6e8327d6cd539969d1c786e73bff5f45cf0940178ec2a0137b",
     "opengraph-image.png": "b9449de7dd0beea347da0df9ce894c9eb8f4598229488d7d8507bcf8b16e177b",
     "site-chrome.module.css": "1cab3b1b74ff652361dea73e1562c766cff83d0b75be6085674a3c93810f67c7",
-    "site-chrome.tsx": "ecb1f4b7c3e827c0488a5b68e4bb00284cafbbde2eb2bd10e7bfa9ad8c00eedb",
-    "sites.ts": "34a216d571ca1b2ffb2560b61c62dde4539b807a325a65bdeb07987981290d28",
+    "site-chrome.tsx": "e9b3cac1f4241a3df57c53a52a3827879df31229f6f773722017b847f32396c4",
+    "sites.ts": "79ef7cbfd934c2122d34877b95f698d419ffa15de7a899fb9ad0dca7164e7069",
     "social.ts": "9393d9b9e1ef07560af467ba236c1b22bc834c5182f38dfe4fbb78cb66289a2b",
     "source-serif-4-latin-wght-normal.woff2": "c1df4596be5029233ed2afbb8b2f6ea20784b3fb1aa5d6b5c6519ccd85eb3dfb",
-    "tokens.css": "8c86a340b6cffdffadacab14eb13489817414480ba18df87aecf90e32d6abe70"
+    "tokens.css": "8c86a340b6cffdffadacab14eb13489817414480ba18df87aecf90e32d6abe70",
+    "transcript-replay.module.css": "adc176acfbcc7a793aec4b899f975f1f763d9af69e5d82bc299707e2355f1e53",
+    "transcript-replay.tsx": "1bce8d06e2cd4e79ff81e18f668c6f22bd53a4bbb4c76da582a02de08435c4b5"
   }
 }

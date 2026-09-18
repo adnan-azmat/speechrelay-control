@@ -63,7 +63,7 @@ export function SiteLockup({
       className={
         orientation === "stacked" ? styles.lockupStacked : styles.lockup
       }
-      href="https://speechrelay.online"
+      href="https://www.speechrelay.online"
     >
       <SiteMark compact={compact} />
       <span className={styles.wordmark}>SpeechRelay</span>

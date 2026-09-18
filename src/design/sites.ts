@@ -19,7 +19,7 @@ export const SITES: readonly Site[] = [
   {
     id: "www",
     label: "Product",
-    href: "https://speechrelay.online",
+    href: "https://www.speechrelay.online",
     live: true,
   },
   {
