@@ -1,7 +1,7 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "7a231c146fd6f3c415b0de47b4bdccc281479b90"
+    "revision": "bb5e164503ea28ace5640d8f2ad52af065364040"
   },
   "revision": "2026-09-14.1",
   "files": {
@@ -24,6 +24,6 @@
     "source-serif-4-latin-wght-normal.woff2": "c1df4596be5029233ed2afbb8b2f6ea20784b3fb1aa5d6b5c6519ccd85eb3dfb",
     "tokens.css": "8c86a340b6cffdffadacab14eb13489817414480ba18df87aecf90e32d6abe70",
     "transcript-replay.module.css": "adc176acfbcc7a793aec4b899f975f1f763d9af69e5d82bc299707e2355f1e53",
-    "transcript-replay.tsx": "1bce8d06e2cd4e79ff81e18f668c6f22bd53a4bbb4c76da582a02de08435c4b5"
+    "transcript-replay.tsx": "f3496a6d6eb5e53da731995d27ca016046d7033b3f758b1b6cc6e312c7a72955"
   }
 }

@@ -42,16 +42,17 @@ export function RecordedTranscriptReplay({
             <span className={styles.speaker}>{turn.speaker}</span>
             <p className={styles.text}>
               {turn.words.map((word, wordIndex) => (
-                <span
-                  className={styles.word}
-                  key={word}
-                  style={
-                    {
-                      animationDelay: `${turnIndex * 1.4 + wordIndex * 0.18}s`,
-                    } as CSSProperties
-                  }
-                >
-                  {word}{" "}
+                <span key={word}>
+                  <span
+                    className={styles.word}
+                    style={
+                      {
+                        animationDelay: `${turnIndex * 1.4 + wordIndex * 0.18}s`,
+                      } as CSSProperties
+                    }
+                  >
+                    {word}
+                  </span>{" "}
                 </span>
               ))}
             </p>
