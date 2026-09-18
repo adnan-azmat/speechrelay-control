@@ -31,17 +31,6 @@ export default async function UsagePage({
 
   return (
     <>
-      <nav aria-label="Organization" className={styles.scopes}>
-        <ScopeSwitcher
-          label="Organization"
-          currentId={organization.id}
-          choices={organizations.map((org) => ({
-            id: org.id,
-            name: org.name,
-            href: `/dashboard/usage?org=${encodeURIComponent(org.id)}`,
-          }))}
-        />
-      </nav>
       {usage ? (
         <UsageTable
           {...usage}
@@ -54,6 +43,17 @@ export default async function UsagePage({
       ) : (
         <UsageTable projects={[]} keys={[]} state="failed" />
       )}
+      <nav aria-label="Organization" className={styles.scopes}>
+        <ScopeSwitcher
+          label="Organization"
+          currentId={organization.id}
+          choices={organizations.map((org) => ({
+            id: org.id,
+            name: org.name,
+            href: `/dashboard/usage?org=${encodeURIComponent(org.id)}`,
+          }))}
+        />
+      </nav>
     </>
   );
 }

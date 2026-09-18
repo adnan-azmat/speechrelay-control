@@ -1,6 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { HistoryPanel } from "@/app/dashboard/history-panel";
+import { KeysPanel } from "@/app/dashboard/keys-panel";
 import { ErasurePanel } from "@/app/dashboard/settings/erasure-panel";
 import {
   deleteAccount,
@@ -12,6 +15,10 @@ import {
 } from "@/app/dashboard/requests";
 import { AccountDeletionPanel } from "@/app/dashboard/settings/account-deletion-panel";
 import { ApiAccessNotice } from "@/app/dashboard/api-access-notice";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 const respond = (status: number, body: unknown = {}) =>
   vi.fn(async () => Response.json(body, { status })) as unknown as typeof fetch;
@@ -94,6 +101,28 @@ describe("dashboard requests", () => {
     ).toBe(false);
   });
 
+  it("guards issue and revoke actions with separate single-flight keys", async () => {
+    const run = singleFlight();
+    for (const key of ["issue", "revoke:key-a"]) {
+      let release!: () => void;
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let calls = 0;
+      const first = run(key, async () => {
+        calls += 1;
+        await blocked;
+      });
+      const second = run(key, async () => {
+        calls += 1;
+      });
+      await Promise.resolve();
+      expect(calls).toBe(1);
+      release();
+      await Promise.all([first, second]);
+    }
+  });
+
   it("returns the persisted retention value, or null when the save fails", async () => {
     const setting = {
       surface: "playground",
@@ -151,6 +180,38 @@ describe("history panel", () => {
 
     const live = renderToStaticMarkup(<HistoryPanel storageLive />);
     expect(live).not.toContain("Playground sessions are not saved today");
+  });
+});
+
+describe("key actions (#157)", () => {
+  it("keeps the key actions labelled and exposes the accessible interaction copy", () => {
+    const html = renderToStaticMarkup(
+      <KeysPanel
+        projectId="project-a"
+        apiAccess
+        keys={[{ key_id: "key-a", label: "Production", revoked_at: null }]}
+      />,
+    );
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Revoke Production");
+    expect(html).not.toContain("Confirm revoke");
+
+    const source = readFileSync(
+      join(process.cwd(), "src/app/dashboard/keys-panel.tsx"),
+      "utf8",
+    );
+    expect(source).toContain("Confirm revoke ${key.label}");
+    expect(source).toContain("Revoke cancelled.");
+    expect(source).toContain('event.key !== "Escape"');
+    expect(source).toContain("Copy is unavailable. Select the token above.");
+  });
+
+  it("puts the usage table before the organization scope switcher", () => {
+    const source = readFileSync(
+      join(process.cwd(), "src/app/dashboard/usage/page.tsx"),
+      "utf8",
+    );
+    expect(source.indexOf("<UsageTable")).toBeLessThan(source.indexOf("<nav"));
   });
 });
 
