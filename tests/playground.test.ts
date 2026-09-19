@@ -62,7 +62,11 @@ function request(init?: RequestInit) {
   return new Request("https://control.example/api/playground/token", {
     method: "POST",
     ...init,
-    headers: { cookie: "authjs.session-token=live", ...(init?.headers ?? {}) },
+    headers: {
+      origin: "https://play.speechrelay.online",
+      cookie: "authjs.session-token=live",
+      ...(init?.headers ?? {}),
+    },
   });
 }
 
@@ -130,6 +134,14 @@ describe("playground token route", () => {
     process.env.PLAYGROUND_ORIGIN = "https://play.speechrelay.online";
     expect(
       (await POST(new Request("http://x", { method: "POST" })))!.status,
+    ).toBe(403);
+    expect(
+      (await POST(
+        new Request("http://x", {
+          method: "POST",
+          headers: { origin: "https://play.speechrelay.online" },
+        }),
+      ))!.status,
     ).toBe(401);
     expect(await db.select().from(apiKeys)).toEqual([]);
   });

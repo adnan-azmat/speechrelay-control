@@ -321,7 +321,10 @@ describe("account deletion", () => {
     const response = await deleteAccountRoute(
       new Request("https://control.example/api/account/deletion", {
         method: "POST",
-        headers: { cookie: "authjs.session-token=session-empty" },
+        headers: {
+          origin: "https://control.example",
+          cookie: "authjs.session-token=session-empty",
+        },
         body: JSON.stringify({ confirmation: "DELETE" }),
       }),
     );

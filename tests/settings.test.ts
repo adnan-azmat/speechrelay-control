@@ -20,7 +20,10 @@ import { freshDb } from "./helpers/db";
 function request(body?: unknown, token?: string) {
   return new Request("https://control.example/api/settings/retention", {
     method: body === undefined ? "GET" : "PUT",
-    headers: token ? { cookie: `authjs.session-token=${token}` } : {},
+    headers: {
+      origin: "https://control.example",
+      ...(token ? { cookie: `authjs.session-token=${token}` } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
@@ -89,6 +92,33 @@ async function seed() {
 }
 
 describe("retention settings", () => {
+  it("refuses foreign and missing origins before changing settings", async () => {
+    const { db } = await seed();
+    const body = { surface: "playground", retention_seconds: 0 };
+    const foreign = new Request(
+      "https://control.example/api/settings/retention",
+      {
+        method: "PUT",
+        headers: {
+          origin: "https://attacker.example",
+          cookie: "authjs.session-token=token-a",
+        },
+        body: JSON.stringify(body),
+      },
+    );
+    const missing = new Request(
+      "https://control.example/api/settings/retention",
+      {
+        method: "PUT",
+        headers: { cookie: "authjs.session-token=token-a" },
+        body: JSON.stringify(body),
+      },
+    );
+    expect((await PUT(foreign)).status).toBe(403);
+    expect((await PUT(missing)).status).toBe(403);
+    expect(await db.select().from(playgroundSettings)).toEqual([]);
+  });
+
   it("refuses an unauthenticated caller", async () => {
     await seed();
     expect((await GET(request())).status).toBe(401);
@@ -190,7 +220,10 @@ describe("retention settings", () => {
       "https://control.example/api/settings/retention",
       {
         method: "PUT",
-        headers: { cookie: "authjs.session-token=token-a" },
+        headers: {
+          origin: "https://control.example",
+          cookie: "authjs.session-token=token-a",
+        },
         body: "{not json",
       },
     );

@@ -4,18 +4,15 @@ import { getSessionUser } from "@/lib/auth/session";
 import { error } from "@/lib/http";
 import { clientAddress, takeRateLimit } from "@/lib/rate-limit";
 import { getPlaygroundConfig, playgroundCorsHeaders } from "@/lib/playground";
+import { requestOriginFailure } from "@/lib/request-origin";
 
 export const runtime = "nodejs";
 
 function disabledOrForbidden(request: Request) {
   const config = getPlaygroundConfig();
   if (!config) return { failure: new Response(null, { status: 404 }) };
-  const origin = request.headers.get("origin");
-  if (origin && origin !== config.origin) {
-    return {
-      failure: error("origin_not_allowed", "Origin is not allowed", 403),
-    };
-  }
+  const failure = requestOriginFailure(request, [config.origin]);
+  if (failure) return { failure };
   return { config };
 }
 

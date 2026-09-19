@@ -5,10 +5,13 @@ import {
   requestAccountDeletion,
 } from "@/lib/account-deletion";
 import { error } from "@/lib/http";
+import { requestOriginFailure } from "@/lib/request-origin";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const originFailure = requestOriginFailure(request);
+  if (originFailure) return originFailure;
   const user = await getSessionUser(request);
   if (!user) return error("unauthorized", "Sign in required", 401);
 

@@ -3,11 +3,14 @@ import { getDb } from "@/db/client";
 import { apiKeys } from "@/db/schema";
 import { formatTimestamp, getKeyStore } from "@/lib/keystore";
 import { memberKey } from "@/lib/routes";
+import { requestOriginFailure } from "@/lib/request-origin";
 export const runtime = "nodejs";
 export async function POST(
   request: Request,
   context: { params: Promise<{ keyId: string }> },
 ) {
+  const originFailure = requestOriginFailure(request);
+  if (originFailure) return originFailure;
   const { keyId } = await context.params;
   const access = await memberKey(request, keyId);
   if ("failure" in access) return access.failure;

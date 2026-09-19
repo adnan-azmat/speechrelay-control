@@ -1,6 +1,7 @@
 import { getSessionUser } from "@/lib/auth/session";
 import { error } from "@/lib/http";
 import { isRetentionChoice } from "@/lib/retention";
+import { requestOriginFailure } from "@/lib/request-origin";
 import {
   getPlaygroundRetention,
   listProjectRetentions,
@@ -21,6 +22,8 @@ export async function GET(request: Request) {
 }
 
 export async function PUT(request: Request) {
+  const originFailure = requestOriginFailure(request);
+  if (originFailure) return originFailure;
   const user = await getSessionUser(request);
   if (!user) return error("unauthorized", "Sign in required", 401);
   let body: unknown;

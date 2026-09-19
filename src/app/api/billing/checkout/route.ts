@@ -6,10 +6,13 @@ import { getBillingConfig } from "@/lib/billing/config";
 import { createCheckoutSession } from "@/lib/billing/stripe";
 import { error } from "@/lib/http";
 import { FOUR_SPEAKER_ENTITLEMENT } from "@/lib/billing/entitlements";
+import { requestOriginFailure } from "@/lib/request-origin";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const originFailure = requestOriginFailure(request);
+  if (originFailure) return originFailure;
   const config = getBillingConfig();
   if (!config)
     return error("billing_disabled", "Billing is not configured", 503);

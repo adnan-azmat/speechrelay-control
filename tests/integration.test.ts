@@ -61,6 +61,7 @@ const req = (url: string, init?: RequestInit) =>
   new Request(url, {
     ...init,
     headers: {
+      origin: new URL(url).origin,
       cookie: "authjs.session-token=live",
       "content-type": "application/json",
       ...(init?.headers ?? {}),
@@ -98,9 +99,14 @@ describe("migrations and routes", () => {
     const { project, db } = await seed();
     expect(
       (
-        (await issue(new Request("http://x", { method: "POST", body: "{}" }), {
-          params: Promise.resolve({ projectId: project.id }),
-        })) as Response
+        (await issue(
+          new Request("http://x", {
+            method: "POST",
+            headers: { origin: "http://x" },
+            body: "{}",
+          }),
+          { params: Promise.resolve({ projectId: project.id }) },
+        )) as Response
       ).status,
     ).toBe(401);
     expect(

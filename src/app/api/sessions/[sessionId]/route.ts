@@ -1,5 +1,6 @@
 import { getSessionUser } from "@/lib/auth/session";
 import { error } from "@/lib/http";
+import { requestOriginFailure } from "@/lib/request-origin";
 import { deleteSession, getSession } from "@/lib/sessions";
 
 export const runtime = "nodejs";
@@ -20,6 +21,8 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ sessionId: string }> },
 ) {
+  const originFailure = requestOriginFailure(request);
+  if (originFailure) return originFailure;
   const user = await getSessionUser(request);
   if (!user) return error("unauthorized", "Sign in required", 401);
   const { sessionId } = await params;

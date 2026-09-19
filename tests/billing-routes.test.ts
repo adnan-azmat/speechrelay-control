@@ -64,6 +64,7 @@ function checkoutRequest(organizationId: string, authenticated = true) {
     method: "POST",
     headers: {
       "content-type": "application/json",
+      origin: "http://x",
       ...(authenticated ? { cookie: "authjs.session-token=live" } : {}),
     },
     body: JSON.stringify({ organizationId }),
@@ -75,6 +76,7 @@ function fourSpeakerCheckoutRequest(organizationId: string, projectId: string) {
     method: "POST",
     headers: {
       "content-type": "application/json",
+      origin: "http://x",
       cookie: "authjs.session-token=live",
     },
     body: JSON.stringify({

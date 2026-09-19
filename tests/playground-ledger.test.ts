@@ -71,7 +71,10 @@ async function seed(userId = "u1") {
 function request() {
   return new Request("https://control.example/api/playground/token", {
     method: "POST",
-    headers: { cookie: "authjs.session-token=live" },
+    headers: {
+      origin: "https://play.speechrelay.online",
+      cookie: "authjs.session-token=live",
+    },
   });
 }
 

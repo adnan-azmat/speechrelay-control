@@ -17,6 +17,7 @@ function request(body: BodyInit, init: RequestInit = {}) {
     // a header-less fixture would be testing a state production cannot reach.
     headers: {
       "content-type": "application/json",
+      origin: "https://play.speechrelay.online",
       "x-forwarded-for": "203.0.113.7",
       ...(init.headers ?? {}),
     },
@@ -43,6 +44,23 @@ describe("playground attempts route", () => {
     expect(await response!.json()).toEqual({
       error: { code: "origin_not_allowed", message: "Origin is not allowed" },
     });
+  });
+
+  it("rejects a missing origin before recording the attempt", async () => {
+    const { db } = await freshDb();
+    enablePlayground();
+    const response = await POST(
+      new Request("https://control.example/api/playground/attempts", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": "203.0.113.7",
+        },
+        body: '{"reason":"fleet_down"}',
+      }),
+    );
+    expect(response!.status).toBe(403);
+    expect(await db.select().from(playgroundAttempts)).toEqual([]);
   });
 
   it("records a signed-out fleet-down arrival", async () => {

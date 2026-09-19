@@ -234,7 +234,10 @@ describe("content deletion", () => {
     const response = await erase(
       new Request("https://control.example/api/account/content-erasure", {
         method: "POST",
-        headers: { cookie: "authjs.session-token=token-a" },
+        headers: {
+          origin: "https://control.example",
+          cookie: "authjs.session-token=token-a",
+        },
       }),
     );
     // Without a configured blob client nothing is removed yet.

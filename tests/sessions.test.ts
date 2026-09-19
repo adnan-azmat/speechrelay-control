@@ -48,7 +48,10 @@ const params = (sessionId: string) => ({
 
 function request(path: string, token?: string) {
   return new Request(`https://control.example${path}`, {
-    headers: token ? { cookie: `authjs.session-token=${token}` } : {},
+    headers: {
+      origin: "https://control.example",
+      ...(token ? { cookie: `authjs.session-token=${token}` } : {}),
+    },
   });
 }
 

@@ -29,6 +29,7 @@ import {
   resolvePlaygroundAccount,
 } from "@/lib/playground-ledger";
 import { getSessionUser } from "@/lib/auth/session";
+import { requestOriginFailure } from "@/lib/request-origin";
 
 type GrantOutcome =
   | { kind: "issued" }
@@ -42,12 +43,8 @@ export const runtime = "nodejs";
 function disabledOrForbidden(request: Request) {
   const config = getPlaygroundConfig();
   if (!config) return { failure: new Response(null, { status: 404 }) };
-  const origin = request.headers.get("origin");
-  if (origin && origin !== config.origin) {
-    return {
-      failure: error("origin_not_allowed", "Origin is not allowed", 403),
-    };
-  }
+  const failure = requestOriginFailure(request, [config.origin]);
+  if (failure) return { failure };
   return { config };
 }
 

@@ -11,6 +11,7 @@ import {
   getKeyStore,
 } from "@/lib/keystore";
 import { apiAccessForPlan } from "@/lib/api-access";
+import { requestOriginFailure } from "@/lib/request-origin";
 export const runtime = "nodejs";
 
 class AccountDeletionInProgress extends Error {}
@@ -39,6 +40,8 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ projectId: string }> },
 ) {
+  const originFailure = requestOriginFailure(request);
+  if (originFailure) return originFailure;
   const { projectId } = await context.params;
   const access = await memberProject(request, projectId);
   if ("failure" in access) return access.failure;
