@@ -1,5 +1,6 @@
 import type { UsageKey, UsageProject } from "@/lib/dashboard/usage";
 import styles from "./dashboard.module.css";
+import { ScrollRegion } from "./scroll-region";
 
 type UsageState = "ready" | "empty" | "failed";
 
@@ -151,7 +152,10 @@ export function UsageTable({
               <section key={project.id ?? "unattributed"}>
                 <h2>{project.name}</h2>
                 <QuotaBalance summary={summarizeQuota(projectKeys)} />
-                <div className={styles.tableScroll}>
+                <ScrollRegion
+                  className={styles.tableScroll}
+                  label={`Key usage for ${project.name}`}
+                >
                   <table>
                     <thead>
                       <tr>
@@ -174,7 +178,7 @@ export function UsageTable({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ScrollRegion>
               </section>
             );
           })}

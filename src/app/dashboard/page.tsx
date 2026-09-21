@@ -14,6 +14,7 @@ import styles from "./dashboard.module.css";
 import { KeysPanel } from "./keys-panel";
 import { KeyTable } from "./key-table";
 import { ScopeSwitcher } from "./scope-switcher";
+import { ScrollRegion } from "./scroll-region";
 
 const TITLE = "Dashboard";
 
@@ -83,9 +84,9 @@ export default async function DashboardPage({
           </Link>
         </p>
         {keys.length > 0 ? (
-          <div className={styles.tableScroll}>
+          <ScrollRegion className={styles.tableScroll} label="API keys">
             <KeyTable keys={keys} />
-          </div>
+          </ScrollRegion>
         ) : (
           <p>No keys in this project yet.</p>
         )}

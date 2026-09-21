@@ -193,6 +193,13 @@
   font-weight: 700;
 }
 
+/* A grid item's automatic minimum size is its content's: without this, a wide
+   table widens the page at 375px instead of scrolling inside its own box, the
+   same trap #122 found in the docs. */
+.shell > * {
+  min-width: 0;
+}
+
 /* Each job on the page starts below a rule with more space above it than
    inside it, so the regions separate without boxing everything in cards. */
 .region {

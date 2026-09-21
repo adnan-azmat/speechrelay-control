@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { modeLabel } from "@/lib/dashboard/presentation";
 import type { RetentionSeconds } from "@/lib/retention";
 import styles from "./dashboard.module.css";
+import { ScrollRegion } from "./scroll-region";
 import {
   deleteStoredSession,
   loadHistory,
@@ -214,7 +215,7 @@ export function HistoryPanel({
       ) : null}
       {emptyConfirmed ? <p>No sessions stored yet.</p> : null}
       {sessions && sessions.length > 0 ? (
-        <div className={styles.tableScroll}>
+        <ScrollRegion className={styles.tableScroll} label="Session history">
           <table>
             <thead>
               <tr>
@@ -284,7 +285,7 @@ export function HistoryPanel({
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       ) : null}
       {!loading && nextCursor !== null ? (
         <button
