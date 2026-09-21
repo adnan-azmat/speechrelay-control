@@ -1,7 +1,7 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "93e250bdaf61a7bda8cffbb95e400b6316513ee3"
+    "revision": "66a3a77c3b782c2378d63922844f602443470d15"
   },
   "revision": "2026-09-14.1",
   "files": {
@@ -11,19 +11,19 @@
     "OFL-source-serif-4.txt": "18aabf190848725e2576eefb5c29ba06aac1029d02132252a7f312eac2e50cf3",
     "README.md": "f5a2400f2a6fcab012d112ec34efc7849e27f829ac4b1ebf87ea3538e99e33eb",
     "apple-icon.png": "286ca434f308f5189db3d6eae22e537c2358a8a3b3f9bd924e9f53ea4e595002",
-    "base.css": "969f8794ee9cbfa0efb9acbcc79459e08bd9c7c39b5af52d07ce1f470f30c63d",
+    "base.css": "4e02721cfe75084b8802a914de628f706ee70539bc5fa286b577899c860ba291",
     "favicon.ico": "0f3dd97ccfd7adb7da8c5b60ea5b4489d6b8d3634cff83f43d9b7dfa607e47a7",
     "ibm-plex-mono-latin-400-normal.woff2": "08949f728dc52d528e69b1667d15c89a5686a4ee9a296ff90983985f99c380f7",
     "ibm-plex-sans-latin-wght-normal.woff2": "e2291e842cf5af167122a22881a740c7f2dda7716f1e8cd76680264f4a859470",
     "icon.svg": "46d3621026297e6e8327d6cd539969d1c786e73bff5f45cf0940178ec2a0137b",
     "opengraph-image.png": "b9449de7dd0beea347da0df9ce894c9eb8f4598229488d7d8507bcf8b16e177b",
-    "site-chrome.module.css": "2e9036a8b1457a7a96cd1e1d61a033c91aaa0816ccc23d0921738cefa56ad509",
+    "site-chrome.module.css": "f25b1001492638b5eaee34da5711bcb510602b24b6f019de87c653818f0b730d",
     "site-chrome.tsx": "8060a0d3e83a69037fcee56304728663c65d4f9e66dcc83f1b85facdbf70566c",
     "site-nav.tsx": "01e218ebd6d76e31a3c1525a6e9d86094b7d76a41cec9c318769693f9bcda6d1",
     "sites.ts": "79ef7cbfd934c2122d34877b95f698d419ffa15de7a899fb9ad0dca7164e7069",
     "social.ts": "9393d9b9e1ef07560af467ba236c1b22bc834c5182f38dfe4fbb78cb66289a2b",
     "source-serif-4-latin-wght-normal.woff2": "c1df4596be5029233ed2afbb8b2f6ea20784b3fb1aa5d6b5c6519ccd85eb3dfb",
-    "tokens.css": "50fcf9fe334f3c53279410c22f2076b88ab7c970486fcf06d4008c642b658dfa",
+    "tokens.css": "c44b7452c5d145ca4aba73c23aeb540c8cee80bb6d14764528c9c2c77de81662",
     "transcript-replay.module.css": "adc176acfbcc7a793aec4b899f975f1f763d9af69e5d82bc299707e2355f1e53",
     "transcript-replay.tsx": "f3496a6d6eb5e53da731995d27ca016046d7033b3f758b1b6cc6e312c7a72955"
   }

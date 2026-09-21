@@ -10,31 +10,44 @@ body {
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: var(--text-base);
-  line-height: 1.6;
+  font-weight: var(--weight-body);
+  line-height: var(--leading-body);
 }
+/* The page column. The chrome takes the same token, so the wordmark and the
+   page heading share an edge on every surface. */
 main {
-  width: min(100% - 2rem, var(--measure));
+  width: min(100% - 2 * var(--page-gutter), var(--layout-page));
   margin: 0 auto;
-  padding: var(--space-7) 0;
+  padding: var(--section-gap) 0;
 }
 /* Headings are set in the serif that sets the transcript, so the pages are
-   typographically the same document the product produces. Large sizes take
-   tighter tracking and leading than body text. */
+   typographically the same document the product produces. Weight, tracking and
+   leading are tokens rather than browser defaults, and tracking and leading
+   tighten as type grows. */
 h1,
 h2,
 h3 {
   font-family: var(--font-serif);
-  font-weight: 600;
-  line-height: 1.2;
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-heading);
+  letter-spacing: var(--tracking-heading);
 }
 h1 {
+  font-size: var(--text-display);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+}
+/* A reference page's own title is a document heading, not a marketing hero:
+   it sits one step below the display size so the two surfaces read differently
+   (#113). `article` is the docs page renderer; www's home heading is a hero. */
+article h1 {
   font-size: var(--text-3xl);
-  line-height: 1.1;
-  letter-spacing: -0.018em;
+  font-weight: var(--weight-heading);
+  letter-spacing: var(--tracking-heading);
 }
 h2 {
   font-size: var(--text-2xl);
-  letter-spacing: -0.01em;
 }
 h3 {
   font-size: var(--text-xl);

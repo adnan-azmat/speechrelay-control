@@ -11,7 +11,6 @@ import { SITE_TITLE } from "@/lib/page-title";
 import { signOutToSignIn } from "./signout/actions";
 import "@/design/tokens.css";
 import "@/design/base.css";
-import styles from "./layout.module.css";
 
 export const metadata: Metadata = {
   title: SITE_TITLE,
@@ -54,9 +53,7 @@ export default async function RootLayout({
             )
           }
         />
-        <main id="main" className={styles.main}>
-          {children}
-        </main>
+        <main id="main">{children}</main>
         <SiteFooter current="app" />
       </body>
     </html>
