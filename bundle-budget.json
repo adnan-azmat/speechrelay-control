@@ -1,0 +1,4 @@
+{
+  "maxRouteGzippedKB": 180,
+  "note": "First-load JavaScript ceiling per prerendered route, seeded from the measured build on 2026-09-21 with headroom (#162). Raise it only in a visible diff."
+}

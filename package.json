@@ -12,6 +12,7 @@
     "dev": "next dev",
     "doctor": "node scripts/session-doctor.mjs",
     "text-hygiene": "node scripts/check-text-hygiene.mjs",
+    "check-bundle": "node scripts/check-bundle-budget.mjs",
     "build": "next build --webpack",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
