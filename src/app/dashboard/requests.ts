@@ -1,25 +1,11 @@
 import type { RetentionSeconds } from "@/lib/retention";
+import type { HistoryResult, HistorySession } from "@/lib/dashboard/types";
+
+export type { HistoryResult, HistorySession } from "@/lib/dashboard/types";
 
 // Dashboard requests never throw: a rejected fetch (offline, aborted) and an
 // error status are the same failure to the user, and an unhandled rejection
 // would leave a button stuck mid-action.
-
-export type HistorySession = {
-  session_id: string;
-  mode: string;
-  started_at: string;
-  audio_seconds: number;
-  retention_seconds: RetentionSeconds;
-};
-
-export type HistoryResult =
-  | {
-      ok: true;
-      sessions: HistorySession[];
-      sync: "complete" | "unconfigured" | "failed";
-      nextCursor: string | null;
-    }
-  | { ok: false };
 
 type Fetch = typeof fetch;
 

@@ -181,6 +181,31 @@ describe("history panel", () => {
     const live = renderToStaticMarkup(<HistoryPanel storageLive />);
     expect(live).not.toContain("Playground sessions are not saved today");
   });
+
+  it("renders the server-provided first page without a hydration load", () => {
+    const html = renderToStaticMarkup(
+      <HistoryPanel
+        storageLive
+        initialHistory={{
+          ok: true,
+          sync: "complete",
+          nextCursor: null,
+          sessions: [
+            {
+              session_id: "session-a",
+              mode: "mt_asr",
+              started_at: "2026-09-19T00:00:00.000Z",
+              audio_seconds: 12,
+              retention_seconds: 2592000,
+            },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("12 seconds");
+    expect(html).not.toContain("Loading session history");
+    expect(html).not.toContain("No sessions stored yet");
+  });
 });
 
 describe("key actions (#157)", () => {

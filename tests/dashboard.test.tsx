@@ -254,4 +254,19 @@ describe("dashboard retention panel", () => {
     );
     expect(html).not.toMatch(/https?:\/\//);
   });
+
+  it("renders server-provided retention settings without a loading state", () => {
+    const html = renderToStaticMarkup(
+      <RetentionPanel
+        projects={[{ id: "project-id", name: "Project" }]}
+        initialSettings={{
+          playground_retention_seconds: 2592000,
+          projects: [{ project_id: "project-id", retention_seconds: 604800 }],
+        }}
+      />,
+    );
+    expect(html).toContain("30 days");
+    expect(html).toContain("7 days");
+    expect(html).not.toContain("Loading retention settings");
+  });
 });

@@ -1,7 +1,12 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
+import { contentStorageIsLive } from "@/lib/content-blob";
 import { apiKeys, memberships, organizations, projects } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
+import type { HistoryResult } from "@/lib/dashboard/types";
+import { listSessions } from "@/lib/sessions";
+import { syncSessionsForUser } from "@/lib/session-sync";
+import type { RetentionSeconds } from "@/lib/retention";
 
 export async function listOrganizations(user: SessionUser) {
   return getDb()
@@ -38,8 +43,15 @@ export async function listProjects(user: SessionUser, orgId: string) {
 }
 
 export async function listKeys(user: SessionUser, projectId: string) {
-  const memberProject = await getDb()
-    .select({ id: projects.id })
+  const rows = await getDb()
+    .select({
+      project_id: apiKeys.projectId,
+      key_id: apiKeys.keyId,
+      label: apiKeys.label,
+      created_at: apiKeys.createdAt,
+      revoked_at: apiKeys.revokedAt,
+      last_used_at: apiKeys.lastUsedAt,
+    })
     .from(projects)
     .innerJoin(
       memberships,
@@ -48,18 +60,43 @@ export async function listKeys(user: SessionUser, projectId: string) {
         eq(memberships.userId, user.id),
       ),
     )
+    .leftJoin(apiKeys, eq(apiKeys.projectId, projects.id))
     .where(eq(projects.id, projectId));
-  if (!memberProject[0]) return null;
-  return getDb()
-    .select({
-      key_id: apiKeys.keyId,
-      project_id: apiKeys.projectId,
-      label: apiKeys.label,
-      created_at: apiKeys.createdAt,
-      revoked_at: apiKeys.revokedAt,
-      last_used_at: apiKeys.lastUsedAt,
-    })
-    .from(apiKeys)
-    .where(eq(apiKeys.projectId, projectId))
-    .orderBy(desc(apiKeys.createdAt));
+  if (!rows[0]) return null;
+  return rows
+    .filter((row) => row.key_id !== null)
+    .sort((a, b) => b.created_at!.valueOf() - a.created_at!.valueOf())
+    .map((row) => ({
+      key_id: row.key_id!,
+      project_id: row.project_id!,
+      label: row.label!,
+      created_at: row.created_at!,
+      revoked_at: row.revoked_at,
+      last_used_at: row.last_used_at,
+    }));
+}
+
+/** Load the first Sessions page without making the client wait for hydration. */
+export async function initialHistory(userId: string): Promise<HistoryResult> {
+  if (!contentStorageIsLive()) {
+    return { ok: true, sessions: [], sync: "unconfigured", nextCursor: null };
+  }
+  try {
+    const sync = await syncSessionsForUser(userId);
+    const page = await listSessions(userId);
+    return {
+      ok: true,
+      sessions: page.sessions.map((session) => ({
+        session_id: session.session_id,
+        mode: session.mode,
+        started_at: session.started_at.toISOString(),
+        audio_seconds: session.audio_seconds,
+        retention_seconds: session.retention_seconds as RetentionSeconds,
+      })),
+      sync: sync.status,
+      nextCursor: page.nextCursor,
+    };
+  } catch {
+    return { ok: false };
+  }
 }

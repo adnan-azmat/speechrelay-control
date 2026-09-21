@@ -6,6 +6,7 @@ import { getSessionUserFromCookies } from "@/lib/auth/session";
 import { listOrganizations, listProjects } from "@/lib/dashboard/data";
 import { pageTitle } from "@/lib/page-title";
 import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
+import { getRetentionSettings } from "@/lib/settings";
 import { signOutToSignIn } from "../../signout/actions";
 import styles from "../dashboard.module.css";
 import { RetentionPanel } from "../retention-panel";
@@ -19,15 +20,19 @@ export const metadata: Metadata = { title: pageTitle(TITLE) };
 export default async function SettingsPage() {
   const user = await getSessionUserFromCookies();
   if (!user) redirect("/");
-  const account = await resolvePlaygroundAccount(getDb(), user.id);
-  const organizations = await Promise.all(
-    (await listOrganizations(user)).map(async (org) => ({
+  const [account, organizations, initialSettings] = await Promise.all([
+    resolvePlaygroundAccount(getDb(), user.id),
+    listOrganizations(user),
+    getRetentionSettings(user.id).catch(() => undefined),
+  ]);
+  const organizationsWithProjects = await Promise.all(
+    organizations.map(async (org) => ({
       ...org,
       projects: await listProjects(user, org.id),
     })),
   );
   // Retention is set per project; every project the user can see is listed.
-  const projects = organizations.flatMap((org) =>
+  const projects = organizationsWithProjects.flatMap((org) =>
     org.projects.map((item) => ({
       ...item,
       name: `${org.name}, ${item.name}`,
@@ -56,7 +61,7 @@ export default async function SettingsPage() {
           available yet.
         </p>
         <ul>
-          {organizations.map((org) => (
+          {organizationsWithProjects.map((org) => (
             <li key={org.id}>
               {org.name}: {org.projects.map((item) => item.name).join(", ")}
             </li>
@@ -64,7 +69,7 @@ export default async function SettingsPage() {
         </ul>
       </section>
       <div className={styles.region}>
-        <RetentionPanel projects={projects} />
+        <RetentionPanel projects={projects} initialSettings={initialSettings} />
       </div>
       <div className={styles.region}>
         <ErasurePanel />

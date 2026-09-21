@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
+import type { RetentionSettings } from "@/lib/dashboard/types";
 import { memberships, playgroundSettings, projects } from "@/db/schema";
 import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
 import {
@@ -93,6 +94,22 @@ export async function listProjectRetentions(userId: string) {
         eq(memberships.userId, userId),
       ),
     );
+}
+
+export async function getRetentionSettings(
+  userId: string,
+): Promise<RetentionSettings> {
+  const [playground_retention_seconds, projects] = await Promise.all([
+    getPlaygroundRetention(userId),
+    listProjectRetentions(userId),
+  ]);
+  return {
+    playground_retention_seconds,
+    projects: projects.map((project) => ({
+      project_id: project.project_id,
+      retention_seconds: project.retention_seconds as RetentionSeconds,
+    })),
+  };
 }
 
 async function memberProject(userId: string, projectId: string) {

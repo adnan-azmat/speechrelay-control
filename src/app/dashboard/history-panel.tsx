@@ -9,6 +9,7 @@ import {
   loadHistory,
   loadTranscript,
   singleFlight,
+  type HistoryResult,
   type HistorySession,
 } from "./requests";
 
@@ -40,15 +41,24 @@ type Transcript = {
 
 export function HistoryPanel({
   storageLive = false,
+  initialHistory,
 }: {
   storageLive?: boolean;
+  initialHistory?: HistoryResult;
 }) {
-  const [sessions, setSessions] = useState<HistorySession[] | null>(null);
-  const [sync, setSync] = useState<SyncStatus>("unconfigured");
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initial = initialHistory?.ok ? initialHistory : null;
+  const [sessions, setSessions] = useState<HistorySession[] | null>(
+    initial?.sessions ?? null,
+  );
+  const [sync, setSync] = useState<SyncStatus>(initial?.sync ?? "unconfigured");
+  const [nextCursor, setNextCursor] = useState<string | null>(
+    initial?.nextCursor ?? null,
+  );
+  const [loading, setLoading] = useState(initialHistory === undefined);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(
+    initialHistory !== undefined && !initialHistory.ok,
+  );
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
@@ -71,11 +81,11 @@ export function HistoryPanel({
 
   useEffect(() => {
     mounted.current = true;
-    void load();
+    if (initialHistory === undefined) void load();
     return () => {
       mounted.current = false;
     };
-  }, [load]);
+  }, [initialHistory, load]);
 
   function refresh() {
     setLoading(true);

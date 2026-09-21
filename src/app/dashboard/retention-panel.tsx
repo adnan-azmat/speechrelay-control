@@ -1,21 +1,26 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { RetentionSettings } from "@/lib/dashboard/types";
 import { RETENTION_CHOICES, type RetentionSeconds } from "@/lib/retention";
 import { saveRetention } from "./requests";
 
 type Project = { id: string; name: string };
-type Settings = {
-  playground_retention_seconds: RetentionSeconds;
-  projects: Array<{ project_id: string; retention_seconds: RetentionSeconds }>;
-};
 
 function label(seconds: RetentionSeconds) {
   return seconds === 0 ? "Off" : `${seconds / 86400} days`;
 }
 
-export function RetentionPanel({ projects }: { projects: Project[] }) {
-  const [settings, setSettings] = useState<Settings | null>(null);
+export function RetentionPanel({
+  projects,
+  initialSettings,
+}: {
+  projects: Project[];
+  initialSettings?: RetentionSettings;
+}) {
+  const [settings, setSettings] = useState<RetentionSettings | null>(
+    initialSettings ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   // One save at a time: a second change while one is in flight could land out
@@ -25,6 +30,7 @@ export function RetentionPanel({ projects }: { projects: Project[] }) {
   // State is set from the request's callback rather than in the effect body,
   // and the flag drops a response that lands after unmount.
   useEffect(() => {
+    if (initialSettings) return;
     let cancelled = false;
     fetch("/api/settings/retention")
       .then(async (response) => ({
@@ -37,7 +43,7 @@ export function RetentionPanel({ projects }: { projects: Project[] }) {
           setError("Unable to load retention settings");
           return;
         }
-        setSettings(body as Settings);
+        setSettings(body as RetentionSettings);
       })
       .catch(() => {
         if (!cancelled) setError("Unable to load retention settings");
@@ -45,7 +51,7 @@ export function RetentionPanel({ projects }: { projects: Project[] }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialSettings]);
 
   async function save(
     surface: "playground" | "api",

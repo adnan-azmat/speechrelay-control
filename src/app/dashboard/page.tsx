@@ -26,8 +26,10 @@ export default async function DashboardPage({
 }) {
   const user = await getSessionUserFromCookies();
   if (!user) redirect("/");
-  const params = await searchParams;
-  const organizations = await listOrganizations(user);
+  const [params, organizations] = await Promise.all([
+    searchParams,
+    listOrganizations(user),
+  ]);
   const organization =
     organizations.find((org) => org.id === params.org) ?? organizations[0];
   if (!organization) throw new Error("Authenticated user has no organization");
