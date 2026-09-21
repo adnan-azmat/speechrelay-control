@@ -105,6 +105,11 @@ export const billingEvents = pgTable("billing_events", {
 });
 export const apiAccessWaitlist = pgTable("api_access_waitlist", {
   email: text("email").primaryKey(),
+  // Name and organization were added by #155; the owner asked for name and
+  // email required and organization optional. Legacy rows (email only) carry
+  // the empty string, which the endpoint never accepts for a new signup.
+  name: text("name").notNull(),
+  organization: text("organization"),
   companyOrUseCase: text("company_or_use_case"),
   needsFourSpeakers: boolean("needs_four_speakers").notNull().default(false),
   source: text("source").notNull(),

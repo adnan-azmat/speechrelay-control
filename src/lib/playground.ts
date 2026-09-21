@@ -104,13 +104,3 @@ export function allowedRedirect(
   }
   return baseUrl;
 }
-
-export function playgroundCorsHeaders(origin: string): Headers {
-  return new Headers({
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Credentials": "true",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "content-type",
-    Vary: "Origin",
-  });
-}

@@ -1,8 +1,8 @@
 import { describeError } from "@/lib/errors";
-import { error } from "@/lib/http";
+import { corsHeaders, error } from "@/lib/http";
 import { getSessionUser } from "@/lib/auth/session";
 import { getDb } from "@/db/client";
-import { getPlaygroundConfig, playgroundCorsHeaders } from "@/lib/playground";
+import { getPlaygroundConfig } from "@/lib/playground";
 import {
   ledgerTotals,
   remainingSeconds,
@@ -29,8 +29,8 @@ function disabledOrForbidden(request: Request) {
   return { config };
 }
 
-function corsHeaders(origin: string) {
-  const headers = playgroundCorsHeaders(origin);
+function readCorsHeaders(origin: string) {
+  const headers = corsHeaders(origin);
   headers.set("Access-Control-Allow-Methods", "GET, OPTIONS");
   return headers;
 }
@@ -52,7 +52,7 @@ export async function OPTIONS(request: Request) {
   }
   return new Response(null, {
     status: 204,
-    headers: corsHeaders(access.config.origin),
+    headers: readCorsHeaders(access.config.origin),
   });
 }
 
@@ -68,7 +68,7 @@ export async function GET(request: Request) {
     );
   }
   if ("failure" in access) return access.failure;
-  const headers = corsHeaders(access.config.origin);
+  const headers = readCorsHeaders(access.config.origin);
   // The answer depends on the caller's cookie, so no cache may reuse it.
   headers.set("Cache-Control", "no-store");
   const user = await getSessionUser(request);

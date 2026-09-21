@@ -1,6 +1,6 @@
-import { error } from "@/lib/http";
+import { corsHeaders, error } from "@/lib/http";
 import { getFleetStatus } from "@/lib/fleet/status";
-import { getPlaygroundConfig, playgroundCorsHeaders } from "@/lib/playground";
+import { getPlaygroundConfig } from "@/lib/playground";
 
 export const runtime = "nodejs";
 
@@ -16,8 +16,8 @@ function disabledOrForbidden(request: Request) {
   return { config };
 }
 
-function corsHeaders(origin: string) {
-  const headers = playgroundCorsHeaders(origin);
+function readCorsHeaders(origin: string) {
+  const headers = corsHeaders(origin);
   headers.set("Access-Control-Allow-Methods", "GET, OPTIONS");
   return headers;
 }
@@ -39,7 +39,7 @@ export async function OPTIONS(request: Request) {
   }
   return new Response(null, {
     status: 204,
-    headers: corsHeaders(access.config.origin),
+    headers: readCorsHeaders(access.config.origin),
   });
 }
 
@@ -56,7 +56,7 @@ export async function GET(request: Request) {
   }
   if ("failure" in access) return access.failure;
   const status = await getFleetStatus();
-  const headers = corsHeaders(access.config.origin);
+  const headers = readCorsHeaders(access.config.origin);
   headers.set("Cache-Control", "no-store");
   return Response.json(
     { fleet: status.fleet, checked_at: status.checkedAt.toISOString() },

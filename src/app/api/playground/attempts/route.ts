@@ -1,9 +1,9 @@
 import { getDb } from "@/db/client";
 import { playgroundAttempts } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth/session";
-import { error } from "@/lib/http";
+import { corsHeaders, error } from "@/lib/http";
 import { clientAddress, takeRateLimit } from "@/lib/rate-limit";
-import { getPlaygroundConfig, playgroundCorsHeaders } from "@/lib/playground";
+import { getPlaygroundConfig } from "@/lib/playground";
 import { requestOriginFailure } from "@/lib/request-origin";
 
 export const runtime = "nodejs";
@@ -14,12 +14,6 @@ function disabledOrForbidden(request: Request) {
   const failure = requestOriginFailure(request, [config.origin]);
   if (failure) return { failure };
   return { config };
-}
-
-function corsHeaders(origin: string) {
-  const headers = playgroundCorsHeaders(origin);
-  headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-  return headers;
 }
 
 function badRequest(message: string, headers: Headers) {

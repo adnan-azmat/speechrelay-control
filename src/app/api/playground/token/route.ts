@@ -10,7 +10,7 @@ import {
   users,
 } from "@/db/schema";
 import { describeError } from "@/lib/errors";
-import { error } from "@/lib/http";
+import { corsHeaders, error } from "@/lib/http";
 import {
   digest,
   formatTimestamp,
@@ -18,11 +18,7 @@ import {
   getKeyStore,
   type KeyRecord,
 } from "@/lib/keystore";
-import {
-  getPlaygroundConfig,
-  playgroundCorsHeaders,
-  playgroundExpiresAt,
-} from "@/lib/playground";
+import { getPlaygroundConfig, playgroundExpiresAt } from "@/lib/playground";
 import {
   reconcileLedger,
   remainingSeconds,
@@ -65,7 +61,7 @@ export async function OPTIONS(request: Request) {
   }
   return new Response(null, {
     status: 204,
-    headers: playgroundCorsHeaders(access.config.origin),
+    headers: corsHeaders(access.config.origin),
   });
 }
 
@@ -81,7 +77,7 @@ export async function POST(request: Request) {
     );
   }
   if ("failure" in access) return access.failure;
-  const cors = playgroundCorsHeaders(access.config.origin);
+  const cors = corsHeaders(access.config.origin);
   const user = await getSessionUser(request);
   if (!user)
     return Response.json(
