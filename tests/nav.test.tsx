@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SITES } from "@/design/sites";
+import { DESTINATIONS, LEGAL_LINKS, SITES } from "@/design/sites";
 
 // The site nav resolves the route while prerendering; this test has no router,
-// so it names the dashboard, the app's only landing document. The Dashboard
-// link points at the origin root, which redirects here, so it is the current
-// site but never the displayed page (#135).
+// so it names the dashboard, the app's only landing document. No destination
+// is marked here: the dashboard is access, carried by the account slot rather
+// than the product group (#179).
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard" }));
 
 // The root layout reads the session so the header can carry the account on
@@ -31,13 +31,23 @@ describe("site navigation", () => {
   it("wraps every page in the shared header with a skip target", async () => {
     user.current = null;
     const html = await render();
-    const app = SITES.find((site) => site.id === "app");
     expect(html).toContain('aria-label="Site"');
-    expect(html).toContain(`href="${app?.href}" aria-current="true"`);
     expect(html).toContain('href="#main"');
     expect(html.match(/<main /g) ?? []).toEqual(["<main "]);
+    for (const destination of DESTINATIONS)
+      expect(html).toContain(destination.href);
     for (const site of SITES.filter((site) => !site.live))
       expect(html).not.toContain(site.href);
+    // The dashboard is access, carried by the account slot on this origin,
+    // not a product destination (#179).
+    const app = SITES.find((site) => site.id === "app");
+    expect(html).not.toContain(`href="${app?.href}"`);
+  });
+
+  it("links the legal pages from the footer (#177)", async () => {
+    user.current = null;
+    const html = await render();
+    for (const link of LEGAL_LINKS) expect(html).toContain(link.href);
   });
 
   it("offers the sign-in route to a visitor it does not know", async () => {

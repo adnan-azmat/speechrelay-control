@@ -48,3 +48,36 @@ export const SITES: readonly Site[] = [
     live: false,
   },
 ];
+
+/** One entry in the product group the shared header and footer link (#179).
+    `site` names the surface the destination is the root of, so the chrome can
+    mark the reader's current one (#135). Pricing is a page of the marketing
+    site rather than a root, so it carries no site. */
+export type Destination = {
+  label: string;
+  href: string;
+  site?: SiteId;
+};
+
+function destination(site: SiteId): Destination {
+  const entry = SITES.find((candidate) => candidate.id === site);
+  if (!entry) throw new Error(`no site ${site}`);
+  return { label: entry.label, href: entry.href, site };
+}
+
+/** The product destinations, in reading order. Dashboard is deliberately not
+    one of them: it is access, and the account slot carries it (#179). Status
+    stays out until it is deployed (#100). */
+export const DESTINATIONS: readonly Destination[] = [
+  destination("www"),
+  { label: "Pricing", href: `${siteHref("www")}/pricing` },
+  destination("play"),
+  destination("docs"),
+];
+
+/** The published legal pages, on the canonical marketing host (#126). The
+    footer takes its links as a prop; every consumer passes this list (#177). */
+export const LEGAL_LINKS: readonly { href: string; label: string }[] = [
+  { href: `${siteHref("www")}/privacy`, label: "Privacy Policy" },
+  { href: `${siteHref("www")}/terms`, label: "Terms of Service" },
+];

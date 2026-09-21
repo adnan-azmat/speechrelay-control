@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import styles from "./site-chrome.module.css";
-import { SITES, type SiteId } from "./sites";
+import { DESTINATIONS, siteHref, type Destination, type SiteId } from "./sites";
 
 /* The site nav is the one part of the chrome that depends on the route, and a
    layout cannot read the pathname, so it is the chrome's client component.
@@ -41,23 +41,38 @@ export function SiteNavList({
   return (
     <nav aria-label={label}>
       <ul className={styles.navList}>
-        {SITES.filter((site) => site.live).map((site) => (
-          <li key={site.id}>
+        {DESTINATIONS.map((destination) => (
+          <li key={destination.href}>
             <a
-              href={site.href}
-              aria-current={
-                site.id !== current
-                  ? undefined
-                  : currentPath === "/"
-                    ? "page"
-                    : "true"
-              }
+              href={destination.href}
+              aria-current={marker(destination, current, currentPath)}
             >
-              {site.label}
+              {destination.label}
             </a>
           </li>
         ))}
       </ul>
     </nav>
   );
+}
+
+/* A destination can be the current page in two different senses, and #179
+   added the second. A surface root (Product, Playground, Docs) is the current
+   page on its index route and the current item of the set on any other route
+   of the same site (#135). Pricing is a page of the marketing site rather than
+   a surface root, so it is the current page only when it is exactly the route
+   being displayed, and never claims to be part of the current site. */
+function marker(
+  destination: Destination,
+  current: SiteId,
+  currentPath: string | null,
+): "page" | "true" | undefined {
+  if (destination.site === current) {
+    return currentPath === "/" ? "page" : "true";
+  }
+  if (destination.site) return undefined;
+  return currentPath !== null &&
+    destination.href === `${siteHref(current)}${currentPath}`
+    ? "page"
+    : undefined;
 }

@@ -6,6 +6,7 @@ import {
   SiteFooter,
   SiteHeader,
 } from "@/design/site-chrome";
+import { LEGAL_LINKS } from "@/design/sites";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
 import { SITE_TITLE } from "@/lib/page-title";
 import { signOutToSignIn } from "./signout/actions";
@@ -54,7 +55,7 @@ export default async function RootLayout({
           }
         />
         <main id="main">{children}</main>
-        <SiteFooter current="app" />
+        <SiteFooter current="app" legalLinks={LEGAL_LINKS} />
       </body>
     </html>
   );

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import styles from "./site-chrome.module.css";
+import { SiteMenu } from "./site-menu";
 import { SiteNav } from "./site-nav";
 import type { SiteId } from "./sites";
 
@@ -138,12 +139,14 @@ export function SiteHeader({
       <div className={styles.headerInner}>
         <div className={styles.primary}>
           <SiteLockup />
-          <SiteNav current={current} label="Site" />
-          {account ? (
-            <nav className={styles.account} aria-label="Account">
-              {account}
-            </nav>
-          ) : null}
+          <SiteMenu>
+            <SiteNav current={current} label="Site" />
+            {account ? (
+              <nav className={styles.account} aria-label="Account">
+                {account}
+              </nav>
+            ) : null}
+          </SiteMenu>
         </div>
         {secondaryNav ? (
           <div className={styles.secondary}>{secondaryNav}</div>

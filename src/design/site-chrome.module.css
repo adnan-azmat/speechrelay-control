@@ -15,10 +15,38 @@
   align-items: center;
   gap: var(--space-4);
 }
+/* The destinations and the account are one group so a narrow width can fold
+   them together behind the menu button (#179). At the breakpoint and above the
+   group is transparent to the layout: the account's auto margin is the whole
+   separation between access and the destinations. */
+.menu {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+.menuButton {
+  display: none;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--control-radius);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+}
+.menuButton:hover {
+  border-color: var(--color-text);
+  background: var(--color-surface-inset);
+}
+.menuButton:active {
+  transform: translateY(1px);
+}
 
 /* Account state sits at the far end of the header on every site (#185). The
-   auto margin is what pushes it there; when the row wraps at a narrow width it
-   falls under the navigation rather than squeezing it. */
+   auto margin is what pushes it there. */
 .account {
   display: flex;
   flex-wrap: wrap;
@@ -153,4 +181,44 @@
 .button:active,
 .buttonSecondary:active {
   transform: translateY(1px);
+}
+
+/* Narrow: the destinations and the account fold behind the one labelled button
+   and stay folded until it is pressed (#179). The breakpoint is where the full
+   row stops fitting with the account present; the docs topic nav switches at
+   40rem, further down the page where only its own links have to fit. */
+@media (max-width: 48rem) {
+  .menuButton {
+    display: inline-flex;
+    margin-left: auto;
+  }
+  /* `flex: none` so the panel takes a row of its own instead of shrinking to
+     nothing beside the lock-up, which `flex: 1` means on a wrapping row. */
+  .menu {
+    display: none;
+    flex: none;
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+  }
+  .menu[data-open="true"] {
+    display: flex;
+  }
+  .menu .navList {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+  }
+  .account {
+    width: 100%;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin-left: 0;
+    padding-top: var(--space-3);
+    /* A rule, not a second list: it is the only thing that says where the
+       destinations end and access starts once both are stacked. */
+    border-top: 1px solid var(--color-border);
+  }
 }
