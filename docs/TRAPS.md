@@ -11,6 +11,9 @@ Put client request and guard logic in a plain module (`src/app/dashboard/request
 **A schema edit reaches tests only through `pnpm db:generate`.**
 `tests/helpers/db.ts` replays `drizzle/meta/_journal.json` and each SQL file into PGlite; commit the migration, journal entry and snapshot together.
 
+**Adding a NOT NULL column to a non-empty table needs a default in the migration.**
+2026-09-22 (#155): `db:generate` emitted `ADD COLUMN "name" text NOT NULL`, which fails on a table that already has rows. The migration adds it with `DEFAULT ''`, drops the default in the same file, and the snapshot records the final not-null column; the PGlite replay proves the SQL and the snapshot agree about what the code expects.
+
 **A push deploys to Vercel without migrating production Neon.**
 Production last applied `0006`; `0007`–`0012` are manual and need authorization. Never run `pnpm db:migrate` against production.
 
