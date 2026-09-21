@@ -124,6 +124,57 @@ describe("dashboard usage and quota", () => {
     expect(markup).toContain(">Revoked<");
   });
 
+  it("omits a project group that holds no keys instead of showing 0 of 0", () => {
+    const markup = renderToStaticMarkup(
+      <UsageTable
+        projects={[
+          { id: "project-id", name: "Project" },
+          { id: null, name: "Unattributed" },
+        ]}
+        keys={[
+          {
+            key_id: "project-key",
+            label: "Project key",
+            project_id: "project-id",
+            revoked_at: null,
+            quota_audio_seconds: 300,
+            consumed_audio_seconds: 25,
+            expires_at: null,
+            scopes: "asr",
+          },
+        ]}
+        now={now}
+      />,
+    );
+
+    expect(markup).not.toContain("Unattributed");
+    expect(markup).not.toContain("0 of 0 seconds consumed");
+  });
+
+  it("renders audio seconds without binary float noise", () => {
+    const markup = renderToStaticMarkup(
+      <UsageTable
+        projects={[{ id: "project-id", name: "Project" }]}
+        keys={[
+          {
+            key_id: "float-key",
+            label: "Float key",
+            project_id: "project-id",
+            revoked_at: null,
+            quota_audio_seconds: null,
+            consumed_audio_seconds: 127.05375000000001,
+            expires_at: null,
+            scopes: "asr",
+          },
+        ]}
+        now={now}
+      />,
+    );
+
+    expect(markup).toContain("127.1 seconds consumed");
+    expect(markup).not.toContain("127.05375000000001");
+  });
+
   it("does not render token or keystore authentication material", () => {
     const keys: (UsageKey & {
       token: string;

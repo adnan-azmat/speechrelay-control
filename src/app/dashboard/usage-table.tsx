@@ -30,22 +30,38 @@ export function summarizeQuota(keys: UsageKey[]): QuotaSummary {
   };
 }
 
+/**
+ * Audio seconds as a person reads them. The stored value is a float, so an
+ * unformatted sum shows binary noise like `127.05375000000001`; one decimal is
+ * more precision than the measurement has and keeps the line readable.
+ */
+function seconds(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
 function QuotaBalance({ summary }: { summary: QuotaSummary }) {
   if (summary.quota === null) {
-    return <span>Unlimited — {summary.consumed} seconds consumed</span>;
+    return (
+      <span>Unlimited — {seconds(summary.consumed)} seconds consumed</span>
+    );
   }
+  // A non-null quota always has a numeric remaining; summarizeQuota only
+  // leaves it null when the quota itself is null, which returned above.
+  const quota = summary.quota;
+  const remaining = summary.remaining ?? 0;
   const percentage =
-    summary.quota === 0
+    quota === 0
       ? summary.consumed === 0
         ? "0"
         : null
-      : ((summary.consumed / summary.quota) * 100).toFixed(1);
+      : ((summary.consumed / quota) * 100).toFixed(1);
   return (
     <span>
-      {summary.consumed} of {summary.quota} seconds consumed;{" "}
-      {summary.remaining} seconds remaining
+      {seconds(summary.consumed)} of {seconds(quota)} seconds consumed;{" "}
+      {seconds(remaining)} seconds remaining
       {percentage === null ? "; over quota" : ` (${percentage}% used)`}
-      {summary.overage > 0 ? ` by ${summary.overage} seconds` : ""}
+      {summary.overage > 0 ? ` by ${seconds(summary.overage)} seconds` : ""}
     </span>
   );
 }
@@ -92,9 +108,14 @@ export function UsageTable({
   state?: UsageState;
 }) {
   const asOf = localDateTime(now);
-  const visibleProjects = projects.filter(
-    (project) =>
-      project.id === null || keys.some((key) => key.project_id === project.id),
+  // A group with no keys is not rendered. The Unattributed group used to be
+  // shown unconditionally, so an organization with every key in a project saw
+  // "0 of 0 seconds consumed (0% used)" for a group that held nothing — the
+  // zero percentage an empty usage view must not show (#191).
+  const visibleProjects = projects.filter((project) =>
+    project.id === null
+      ? keys.some((key) => key.project_id === null)
+      : keys.some((key) => key.project_id === project.id),
   );
   return (
     <section aria-labelledby="usage-quota-heading">
