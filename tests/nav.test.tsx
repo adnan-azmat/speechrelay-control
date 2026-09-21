@@ -2,6 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SITES } from "@/design/sites";
 
+// The site nav resolves the route while prerendering; this test has no router,
+// so it names the dashboard, the app's only landing document. The Dashboard
+// link points at the origin root, which redirects here, so it is the current
+// site but never the displayed page (#135).
+vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard" }));
+
 // The root layout reads the session so the header can carry the account on
 // every route (#185), which makes it async and dependent on a request context.
 // The session lookup is the one thing mocked; everything else is the real
@@ -27,7 +33,7 @@ describe("site navigation", () => {
     const html = await render();
     const app = SITES.find((site) => site.id === "app");
     expect(html).toContain('aria-label="Site"');
-    expect(html).toContain(`href="${app?.href}" aria-current="page"`);
+    expect(html).toContain(`href="${app?.href}" aria-current="true"`);
     expect(html).toContain('href="#main"');
     expect(html.match(/<main /g) ?? []).toEqual(["<main "]);
     for (const site of SITES.filter((site) => !site.live))

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import styles from "./site-chrome.module.css";
-import { SITES, type SiteId } from "./sites";
+import { SiteNav } from "./site-nav";
+import type { SiteId } from "./sites";
 
 /* The mark: four transcript turns, alternately indented, on a 24-unit grid
    (owner-approved drawing, 2026-09-18). Two turns take the text colour and two
@@ -137,20 +138,7 @@ export function SiteHeader({
       <div className={styles.headerInner}>
         <div className={styles.primary}>
           <SiteLockup />
-          <nav aria-label="Site">
-            <ul className={styles.navList}>
-              {SITES.filter((site) => site.live).map((site) => (
-                <li key={site.id}>
-                  <a
-                    href={site.href}
-                    aria-current={site.id === current ? "page" : undefined}
-                  >
-                    {site.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <SiteNav current={current} label="Site" />
           {account ? (
             <nav className={styles.account} aria-label="Account">
               {account}
@@ -179,22 +167,7 @@ export function SiteFooter({
   return (
     <footer className={styles.footer}>
       <div className={styles.footerInner}>
-        {current ? (
-          <nav aria-label="Surfaces">
-            <ul className={styles.navList}>
-              {SITES.filter((site) => site.live).map((site) => (
-                <li key={site.id}>
-                  <a
-                    href={site.href}
-                    aria-current={site.id === current ? "page" : undefined}
-                  >
-                    {site.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        ) : null}
+        {current ? <SiteNav current={current} label="Surfaces" /> : null}
         {legalLinks ? (
           <nav aria-label="Legal">
             <ul className={styles.legalList}>

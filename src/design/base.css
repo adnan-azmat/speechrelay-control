@@ -61,7 +61,11 @@ table {
 }
 th,
 td {
-  border: 1px solid var(--color-border);
+  /* The cell grid is what says which value belongs to which row and column, so
+     it is a boundary that must be perceived and takes the strong token. The
+     block rule measures about 1.3:1 and would leave tables reading as a run of
+     words (#149). */
+  border: 1px solid var(--color-control-border);
   padding: var(--space-2);
   text-align: left;
 }

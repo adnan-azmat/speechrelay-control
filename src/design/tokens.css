@@ -45,12 +45,13 @@
   --color-surface-inset: #e9e5dc;
 
   /* A rule between blocks. Deliberately quiet: it separates, it does not
-     enclose, and it never draws the edge of a control. */
+     enclose, and it never draws a boundary that must be perceived. */
   --color-border: #d9d3c7;
-  /* The edge of a control, which must be seen to be operated: 3.45:1 at
-     worst (on the inset), above the 3:1 non-text floor. The sheet drawn for
-     the owner used #8f8878, which measures 2.80:1 on the inset and would have
-     reproduced the very failure #149 found in the old palette. */
+  /* A boundary that must be perceived: a control's edge, the table cell grid,
+     a code-block edge. Measured 3.87:1 on the page, 4.15:1 on a sheet, 3.45:1
+     at worst (on the inset), all above the 3:1 non-text floor. The sheet drawn
+     for the owner used #8f8878, which measures 2.80:1 on the inset and would
+     have reproduced the very failure #149 found in the old palette. */
   --color-control-border: #807966;
 
   --color-text: #1a1a18; /* 13.87:1 */
@@ -152,9 +153,9 @@
   --color-surface-inset: #12120f;
 
   --color-border: #35352f;
-  /* 3.44:1 at worst (on the sheet). The drawn sheet used #6e6e66, which
-     measures 3.07:1 there — over the floor, but with no margin left for the
-     surface it sits on. */
+  /* 3.80:1 on the page, 4.09:1 on the inset, 3.44:1 at worst (on the sheet).
+     The drawn sheet used #6e6e66, which measures 3.07:1 there — over the
+     floor, but with no margin left for the surface it sits on. */
   --color-control-border: #76766d;
 
   --color-text: #f4f2ec; /* 14.08:1 */

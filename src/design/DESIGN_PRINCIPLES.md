@@ -71,10 +71,11 @@ chrome are never mistaken for each other.
   thing that matters; most of a page should have none.
 
 **The two borders are not interchangeable.** `--color-border` is a rule between
-blocks. It is quiet on purpose, it measures about 1.3:1, and it may never draw
-the edge of a control. `--color-control-border` is that edge, and it clears the
-3:1 non-text floor on every surface. Using the block rule on a button is the
-defect #149 measured in the old palette.
+blocks. It is quiet on purpose, it measures about 1.3:1, and it may never draw a
+boundary that must be perceived. `--color-control-border` draws every such
+boundary — a control's edge, the table cell grid, a code-block edge — and clears
+the 3:1 non-text floor on every surface. Using the block rule for one of those is
+the defect #149 measured in the old palette.
 
 **What this design deliberately does not do.** No cards: a rule and an indent
 carry structure at a fraction of the visual cost, and identical rounded

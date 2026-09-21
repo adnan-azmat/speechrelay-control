@@ -86,6 +86,14 @@
   padding: 0;
   list-style: none;
 }
+/* The site you are on is not an action, so its link takes ink and weight
+   instead of the link green — the same treatment a current docs topic gets
+   (#121). It applies to both aria-current values: "page" on the site's index,
+   "true" on any other page of that site (#135). */
+.navList a[aria-current] {
+  color: var(--color-text);
+  font-weight: 600;
+}
 .secondary {
   margin-top: var(--space-3);
 }
