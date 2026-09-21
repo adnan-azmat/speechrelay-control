@@ -1,6 +1,7 @@
 import { getSessionUser } from "@/lib/auth/session";
 import { error } from "@/lib/http";
 import { getSessionAudioUrl, getSessionTranscript } from "@/lib/sessions";
+import { transcriptText } from "@/lib/transcript";
 
 export const runtime = "nodejs";
 
@@ -45,33 +46,9 @@ export async function GET(
       },
     });
   }
-  // This is the published download format.
-  const transcript = transcriptJsonl
-    .split("\n")
-    .flatMap((line) => {
-      try {
-        const event: unknown = JSON.parse(line);
-        if (
-          typeof event === "object" &&
-          event !== null &&
-          // Stored lines are the worker's wire events, pinned by
-          // contracts/v1 stored_transcript_lines (#102).
-          "type" in event &&
-          event.type === "transcript.final" &&
-          "speaker" in event &&
-          "text" in event &&
-          typeof event.speaker === "string" &&
-          typeof event.text === "string"
-        ) {
-          return [`${event.speaker}: ${event.text}`];
-        }
-      } catch {
-        // A partially written line must not prevent downloading completed speech.
-      }
-      return [];
-    })
-    .join("\n");
-  return new Response(transcript, {
+  // Stored lines are the worker's wire events, pinned by
+  // contracts/v1 stored_transcript_lines (#102).
+  return new Response(transcriptText(transcriptJsonl), {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "Content-Disposition": `attachment; filename="${session.session_id}.txt"`,

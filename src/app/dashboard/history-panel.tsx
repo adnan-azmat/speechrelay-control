@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { modeLabel } from "@/lib/dashboard/presentation";
 import type { RetentionSeconds } from "@/lib/retention";
 import styles from "./dashboard.module.css";
 import {
@@ -234,11 +235,15 @@ export function HistoryPanel({
                   <Fragment key={id}>
                     <tr>
                       <td>
-                        <time dateTime={session.started_at}>
-                          {localDateTime(session.started_at)}
-                        </time>
+                        <Link
+                          href={`/dashboard/sessions/${encodeURIComponent(id)}`}
+                        >
+                          <time dateTime={session.started_at}>
+                            {localDateTime(session.started_at)}
+                          </time>
+                        </Link>
                       </td>
-                      <td>{session.mode}</td>
+                      <td>{modeLabel(session.mode)}</td>
                       <td>{session.audio_seconds} seconds</td>
                       <td>{retentionLabel(session.retention_seconds)}</td>
                       <td className={styles.actions}>

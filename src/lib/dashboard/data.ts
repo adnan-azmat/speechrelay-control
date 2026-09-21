@@ -3,10 +3,11 @@ import { getDb } from "@/db/client";
 import { contentStorageIsLive } from "@/lib/content-blob";
 import { apiKeys, memberships, organizations, projects } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
-import type { HistoryResult } from "@/lib/dashboard/types";
-import { listSessions } from "@/lib/sessions";
+import type { HistoryResult, SessionDetailView } from "@/lib/dashboard/types";
+import { getSessionDetail, listSessions } from "@/lib/sessions";
 import { syncSessionsForUser } from "@/lib/session-sync";
 import type { RetentionSeconds } from "@/lib/retention";
+import { transcriptText } from "@/lib/transcript";
 
 export async function listOrganizations(user: SessionUser) {
   return getDb()
@@ -74,6 +75,49 @@ export async function listKeys(user: SessionUser, projectId: string) {
       revoked_at: row.revoked_at,
       last_used_at: row.last_used_at,
     }));
+}
+
+/**
+ * One session shaped for its detail page, or null when it is not the caller's
+ * or no longer visible. Membership is checked inside `getSessionDetail`, so a
+ * foreign session and an unknown one are the same answer here.
+ */
+export async function loadSessionDetail(
+  userId: string,
+  sessionId: string,
+): Promise<SessionDetailView | null> {
+  const session = await getSessionDetail(userId, sessionId);
+  if (!session) return null;
+  return {
+    session_id: session.session_id,
+    mode: session.mode,
+    started_at: session.started_at.toISOString(),
+    ended_at: session.ended_at.toISOString(),
+    audio_seconds: session.audio_seconds,
+    retention_seconds: session.retention_seconds,
+    has_audio: session.has_audio,
+    source: await sessionSource(session.surface, session.project_id),
+    transcript_status: transcriptStatus(session.transcript_jsonl),
+  };
+}
+
+function transcriptStatus(jsonl: string | null): "none" | "empty" | "stored" {
+  if (jsonl === null) return "none";
+  return transcriptText(jsonl) === "" ? "empty" : "stored";
+}
+
+async function sessionSource(
+  surface: "playground" | "api",
+  projectId: string | null,
+) {
+  if (surface === "playground") return "The playground";
+  if (!projectId) return "An API project";
+  const [project] = await getDb()
+    .select({ name: projects.name })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+  return project?.name ?? "An API project";
 }
 
 /** Load the first Sessions page without making the client wait for hydration. */

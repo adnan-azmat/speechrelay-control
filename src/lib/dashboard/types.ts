@@ -24,3 +24,19 @@ export type RetentionSettings = {
     retention_seconds: RetentionSeconds;
   }>;
 };
+
+/**
+ * One session shaped for its detail page. Dates are ISO strings because the
+ * page is a server component that hands this to a client time element.
+ */
+export type SessionDetailView = {
+  session_id: string;
+  mode: string;
+  started_at: string;
+  ended_at: string;
+  audio_seconds: number;
+  retention_seconds: RetentionSeconds;
+  has_audio: boolean;
+  source: string;
+  transcript_status: "none" | "empty" | "stored";
+};

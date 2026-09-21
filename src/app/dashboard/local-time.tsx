@@ -1,0 +1,25 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { localDateTime } from "@/lib/dashboard/presentation";
+
+/**
+ * A timestamp in the reader's own zone. The server cannot know that zone, so
+ * the ISO value is what the server and the first client render both show; the
+ * effect then replaces it, which keeps hydration identical on both sides.
+ */
+export function LocalTime({ value }: { value: string }) {
+  const [label, setLabel] = useState(value);
+  useEffect(() => {
+    let active = true;
+    // Set from a callback a microtask later, not synchronously in the effect
+    // body (eslint-plugin-react-hooks 7 rejects the latter).
+    Promise.resolve().then(() => {
+      if (active) setLabel(localDateTime(value));
+    });
+    return () => {
+      active = false;
+    };
+  }, [value]);
+  return <time dateTime={value}>{label}</time>;
+}

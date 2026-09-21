@@ -1,0 +1,45 @@
+import type { RetentionSeconds } from "@/lib/retention";
+
+// The worker's mode names are wire vocabulary. A reader should see what the
+// session did, not the token the worker used to record it.
+const MODE_LABELS: Record<string, string> = {
+  mt_asr: "Overlapping speech",
+};
+
+export function modeLabel(mode: string): string {
+  return MODE_LABELS[mode] ?? "Speech";
+}
+
+export function retentionLabel(seconds: RetentionSeconds): string {
+  return seconds === 0 ? "Off" : `${seconds / 86400} days`;
+}
+
+export function durationLabel(seconds: number): string {
+  const total = Math.round(seconds);
+  if (total < 60) return `${total} second${total === 1 ? "" : "s"}`;
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  const minutePart = `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  return rest === 0
+    ? minutePart
+    : `${minutePart} ${rest} second${rest === 1 ? "" : "s"}`;
+}
+
+/**
+ * A timestamp in the reader's own zone, with the zone named. Only safe on the
+ * client, where the zone is the reader's rather than the server's.
+ */
+export function localDateTime(value: string | Date): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const label = new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    timeZoneName: "short",
+  }).format(date);
+  return `${label} (${timeZone})`;
+}

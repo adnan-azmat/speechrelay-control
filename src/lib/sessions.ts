@@ -24,6 +24,7 @@ import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
 import {
   API_DEFAULT_RETENTION_SECONDS,
   PLAYGROUND_DEFAULT_RETENTION_SECONDS,
+  type RetentionSeconds,
 } from "@/lib/retention";
 
 // One page of history. The query fetches one extra row to tell whether an
@@ -185,6 +186,44 @@ export async function getSession(userId: string, sessionId: string) {
   // The key id and blob path are storage internals, never response fields.
   const { key_id: _keyId, audio_blob_path: _path, ...result } = session;
   return result;
+}
+
+export type SessionDetail = {
+  session_id: string;
+  surface: "playground" | "api";
+  project_id: string | null;
+  mode: string;
+  started_at: Date;
+  ended_at: Date;
+  audio_seconds: number;
+  retention_seconds: RetentionSeconds;
+  transcript_jsonl: string | null;
+  has_audio: boolean;
+};
+
+/**
+ * One session for its owner's detail page. The blob path itself never leaves
+ * the database; the page only needs to know whether an audio object exists so
+ * it can offer a player without promising one that is not there.
+ */
+export async function getSessionDetail(
+  userId: string,
+  sessionId: string,
+): Promise<SessionDetail | null> {
+  const session = await findSession(userId, sessionId);
+  if (!session) return null;
+  return {
+    session_id: session.session_id,
+    surface: session.surface === "api" ? "api" : "playground",
+    project_id: session.project_id,
+    mode: session.mode,
+    started_at: session.started_at,
+    ended_at: session.ended_at,
+    audio_seconds: session.audio_seconds,
+    retention_seconds: session.retention_seconds as RetentionSeconds,
+    transcript_jsonl: session.transcript_jsonl,
+    has_audio: session.audio_blob_path !== null,
+  };
 }
 
 export async function getSessionTranscript(userId: string, sessionId: string) {

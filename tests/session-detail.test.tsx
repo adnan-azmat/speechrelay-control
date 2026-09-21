@@ -1,0 +1,231 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HistoryPanel } from "@/app/dashboard/history-panel";
+import { SessionDetail } from "@/app/dashboard/sessions/[sessionId]/session-detail";
+import {
+  accounts,
+  memberships,
+  organizations,
+  projects,
+  storedSessions,
+  users,
+} from "@/db/schema";
+import { loadSessionDetail } from "@/lib/dashboard/data";
+import type { HistoryResult, SessionDetailView } from "@/lib/dashboard/types";
+import { freshDb } from "./helpers/db";
+
+// Lines written by the worker's content recorder, pinned by the supplier
+// contract so this test cannot drift from what the worker stores (#102).
+const storedLines = (
+  JSON.parse(
+    readFileSync(
+      join(process.cwd(), "contracts", "v1", "speechrelay-contracts.json"),
+      "utf8",
+    ),
+  ) as { examples: { stored_transcript_lines: string[] } }
+).examples.stored_transcript_lines;
+const storedJsonl = storedLines.join("\n");
+
+const session: SessionDetailView = {
+  session_id: "a-playground",
+  mode: "mt_asr",
+  started_at: "2026-09-07T03:00:00.000Z",
+  ended_at: "2026-09-07T03:01:30.000Z",
+  audio_seconds: 90,
+  retention_seconds: 2592000,
+  has_audio: true,
+  source: "The playground",
+  transcript_status: "stored",
+};
+
+describe("session detail page", () => {
+  it("shows the session's facts in plain words and never the wire mode name", () => {
+    const markup = renderToStaticMarkup(<SessionDetail session={session} />);
+    expect(markup).toContain("The playground");
+    expect(markup).toContain("Overlapping speech");
+    expect(markup).toContain("1 minute 30 seconds of audio");
+    expect(markup).toContain("30 days after it ran");
+    expect(markup).toMatch(/dateTime="2026-09-07T03:00:00\.000Z"/);
+    // The internal mode token and any key material stay out of the page.
+    expect(markup).not.toContain("mt_asr");
+    expect(markup).not.toContain("audio_blob_path");
+    // No third-party asset of any kind.
+    expect(markup).not.toContain("<img");
+    expect(markup).not.toMatch(/https?:\/\//);
+  });
+
+  it("offers an in-page player and downloads when audio is stored", () => {
+    const markup = renderToStaticMarkup(<SessionDetail session={session} />);
+    expect(markup).toContain("<audio");
+    expect(markup).toContain(
+      "/api/sessions/a-playground/download?format=audio",
+    );
+    expect(markup).toContain("Download text transcript");
+    expect(markup).toContain("Download JSON transcript");
+    expect(markup).not.toContain("No audio is stored");
+  });
+
+  it("says why when no audio object is present", () => {
+    const markup = renderToStaticMarkup(
+      <SessionDetail
+        session={{ ...session, has_audio: false, transcript_status: "none" }}
+      />,
+    );
+    expect(markup).not.toContain("<audio");
+    expect(markup).toContain(
+      "No audio is stored for this session, so there is nothing to play or download.",
+    );
+    expect(markup).toContain("No transcript was stored for this session.");
+    expect(markup).not.toContain("Download text transcript");
+  });
+
+  it("distinguishes an empty transcript from a missing one", () => {
+    const empty = renderToStaticMarkup(
+      <SessionDetail session={{ ...session, transcript_status: "empty" }} />,
+    );
+    expect(empty).toContain(
+      "A transcript was stored, but it has no completed speech.",
+    );
+    expect(empty).toContain("Download JSON transcript");
+  });
+
+  it("makes each history row open its session", () => {
+    const history: HistoryResult = {
+      ok: true,
+      sync: "complete",
+      nextCursor: null,
+      sessions: [
+        {
+          session_id: "a-playground",
+          mode: "mt_asr",
+          started_at: "2026-09-07T03:00:00.000Z",
+          audio_seconds: 90,
+          retention_seconds: 2592000,
+        },
+      ],
+    };
+    const markup = renderToStaticMarkup(
+      <HistoryPanel storageLive initialHistory={history} />,
+    );
+    expect(markup).toContain('href="/dashboard/sessions/a-playground"');
+    expect(markup).toContain("Overlapping speech");
+    expect(markup).not.toContain("mt_asr");
+  });
+});
+
+describe("session detail loader", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+  });
+
+  async function seed() {
+    const { db } = await freshDb();
+    await db.insert(users).values([
+      { id: "user-a", email: "detail-a@example.test" },
+      { id: "user-b", email: "detail-b@example.test" },
+    ]);
+    await db.insert(accounts).values([
+      {
+        userId: "user-a",
+        type: "oauth",
+        provider: "github",
+        providerAccountId: "account-a",
+      },
+      {
+        userId: "user-b",
+        type: "oauth",
+        provider: "github",
+        providerAccountId: "account-b",
+      },
+    ]);
+    const [organization] = await db
+      .insert(organizations)
+      .values({ name: "Detail Org", slug: "detail-org" })
+      .returning();
+    if (!organization) throw new Error("seed organization");
+    const [project] = await db
+      .insert(projects)
+      .values({
+        organizationId: organization.id,
+        name: "Detail Project",
+        slug: "detail-project",
+        // API retention defaults Off, which would hide the row; the API
+        // session in this fixture needs a live window like a real one.
+        contentRetentionSeconds: 604800,
+      })
+      .returning();
+    if (!project) throw new Error("seed project");
+    await db.insert(memberships).values({
+      organizationId: organization.id,
+      userId: "user-a",
+      role: "member",
+    });
+    await db.insert(storedSessions).values([
+      {
+        sessionId: "a-playground",
+        surface: "playground",
+        keyId: "worker-key",
+        provider: "github",
+        providerAccountId: "account-a",
+        mode: "mt_asr",
+        startedAt: new Date("2026-09-07T03:00:00.000Z"),
+        endedAt: new Date("2026-09-07T03:01:30.000Z"),
+        audioSeconds: 90,
+        audioBlobPath: "content/v1/30d/worker-key/a-playground/audio.wav",
+        transcriptJsonl: storedJsonl,
+        retentionSeconds: 2592000,
+        expiresAt: new Date("2026-10-07T03:00:00.000Z"),
+      },
+      {
+        sessionId: "a-project",
+        surface: "api",
+        keyId: "worker-key",
+        projectId: project.id,
+        mode: "mt_asr",
+        startedAt: new Date("2026-09-07T02:00:00.000Z"),
+        endedAt: new Date("2026-09-07T02:01:00.000Z"),
+        audioSeconds: 60,
+        audioBlobPath: null,
+        transcriptJsonl: null,
+        retentionSeconds: 2592000,
+        expiresAt: new Date("2026-10-07T02:00:00.000Z"),
+      },
+    ]);
+    return db;
+  }
+
+  it("resolves the source, audio presence and transcript state for the owner", async () => {
+    await seed();
+    await expect(
+      loadSessionDetail("user-a", "a-playground"),
+    ).resolves.toMatchObject({
+      session_id: "a-playground",
+      source: "The playground",
+      has_audio: true,
+      transcript_status: "stored",
+    });
+    await expect(
+      loadSessionDetail("user-a", "a-project"),
+    ).resolves.toMatchObject({
+      session_id: "a-project",
+      source: "Detail Project",
+      has_audio: false,
+      transcript_status: "none",
+    });
+  });
+
+  it("returns one answer for another account's session and an unknown one", async () => {
+    await seed();
+    await expect(
+      loadSessionDetail("user-b", "a-playground"),
+    ).resolves.toBeNull();
+    await expect(loadSessionDetail("user-a", "missing")).resolves.toBeNull();
+  });
+});
