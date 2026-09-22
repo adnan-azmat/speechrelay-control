@@ -13,29 +13,20 @@ type Turn = {
 };
 
 export const CONVERSATION_TRANSCRIPT: readonly Turn[] = [
+  { id: "question", speaker: "mara", text: "Where shall we meet?" },
+  { id: "cafe", speaker: "jon", text: "The café?", overlapGroup: "answers" },
   {
-    id: "question",
-    speaker: "mara",
-    text: "Can we move the interview to Thursday?",
-  },
-  { id: "room", speaker: "jon", text: "Thursday works. I can book the room." },
-  { id: "lunch", speaker: "mara", text: "After lunch?", overlapGroup: "time" },
-  { id: "time", speaker: "jon", text: "Around two?", overlapGroup: "time" },
-  {
-    id: "invite",
+    id: "river",
     speaker: "noor",
-    text: "Two works for me. I’ll send the invite.",
+    text: "By the river.",
+    overlapGroup: "answers",
   },
-  { id: "goodbye", speaker: "jon", text: "Great, see you then." },
 ];
 
 const STARTS: Record<string, number> = {
-  question: 400,
-  room: 2900,
-  lunch: 5600,
-  time: 5600,
-  invite: 7800,
-  goodbye: 10600,
+  question: 500,
+  cafe: 2800,
+  river: 2800,
 };
 
 function Utterance({ turn }: { turn: Turn }) {
@@ -49,18 +40,28 @@ function Utterance({ turn }: { turn: Turn }) {
       style={
         {
           "--turn-start": `${start}ms`,
-          "--turn-duration": `${words.length * 240 + 500}ms`,
+          "--turn-duration": `${words.length * 300 + 700}ms`,
         } as CSSProperties
       }
     >
-      <span className={styles.speaker}>
+      <div className={styles.voice}>
+        <span className={styles.speaker}>{SPEAKERS[turn.speaker]}</span>
         <span className={styles.signal} aria-hidden="true">
-          <i />
-          <i />
-          <i />
+          {[35, 65, 45, 90, 55, 100, 70, 40, 80, 50, 65, 30].map(
+            (height, index) => (
+              <i
+                key={index}
+                style={
+                  {
+                    "--bar-height": `${height}%`,
+                    "--bar-delay": `${index * -70}ms`,
+                  } as CSSProperties
+                }
+              />
+            ),
+          )}
         </span>
-        {SPEAKERS[turn.speaker]}
-      </span>
+      </div>
       <p className={styles.text}>
         {words.map((word, index) => (
           <span
@@ -68,7 +69,7 @@ function Utterance({ turn }: { turn: Turn }) {
             key={index}
             style={
               {
-                "--word-start": `${start + index * 240}ms`,
+                "--word-start": `${start + 500 + index * 300}ms`,
               } as CSSProperties
             }
           >
@@ -122,8 +123,8 @@ export function RecordedTranscriptReplay({
   }, []);
   const turns = CONVERSATION_TRANSCRIPT.map(
     (turn): Turn =>
-      variant === "playground" && turn.id === "invite"
-        ? { ...turn, speaker: "mara", text: "Two works. I’ll send the invite." }
+      variant === "playground" && turn.id === "river"
+        ? { ...turn, speaker: "mara" }
         : turn,
   );
   return (
@@ -133,14 +134,46 @@ export function RecordedTranscriptReplay({
       data-playback={playback}
     >
       <figcaption className={styles.caption}>
-        <span>Conversation transcript</span>
-        <span className={styles.status}>
-          {playback === "running"
-            ? "Words arriving"
-            : playback === "paused"
-              ? "Example paused"
-              : "Illustrative example"}
+        <span>
+          <span>Speech to text</span> <span className={styles.demo}>Demo</span>
         </span>
+        <button
+          type="button"
+          className={styles.control}
+          aria-label={
+            playback === "running"
+              ? "Pause example"
+              : playback === "paused"
+                ? "Resume example"
+                : "Replay example"
+          }
+          onClick={() => {
+            if (playback === "complete") {
+              setRun((value) => value + 1);
+              setPlayback("running");
+            } else setPlayback(playback === "running" ? "paused" : "running");
+          }}
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden="true"
+          >
+            {playback === "running" ? (
+              <path d="M9 5v14M15 5v14" />
+            ) : playback === "paused" ? (
+              <path d="m9 5 10 7-10 7Z" />
+            ) : (
+              <>
+                <path d="M4 10a8 8 0 1 1 1 7M4 4v6h6" />
+              </>
+            )}
+          </svg>
+        </button>
       </figcaption>
       <div
         className={styles.stage}
@@ -157,7 +190,7 @@ export function RecordedTranscriptReplay({
           if (turns[index - 1]?.overlapGroup === turn.overlapGroup) return null;
           return (
             <div className={styles.overlap} key={turn.overlapGroup}>
-              <p className={styles.overlapLabel}>Speaking at the same time</p>
+              <p className={styles.overlapLabel}>Together</p>
               <div className={styles.overlapTurns}>
                 {turns
                   .filter((other) => other.overlapGroup === turn.overlapGroup)
@@ -169,32 +202,9 @@ export function RecordedTranscriptReplay({
           );
         })}
       </div>
-      <div className={styles.controls}>
-        <button
-          type="button"
-          className={styles.control}
-          onClick={() => {
-            if (playback === "complete") {
-              setRun((value) => value + 1);
-              setPlayback("running");
-            } else setPlayback(playback === "running" ? "paused" : "running");
-          }}
-        >
-          {playback === "running"
-            ? "Pause example"
-            : playback === "paused"
-              ? "Resume example"
-              : "Replay example"}
-        </button>
-        <span className={styles.controlNote}>
-          No audio. Follow each speaker.
-        </span>
-      </div>
-      <p className={styles.note}>
-        {variant === "marketing"
-          ? "Illustrative conversation. The free playground supports two speakers."
-          : "Illustrative conversation."}
-      </p>
+      {variant === "marketing" && (
+        <p className={styles.note}>Free playground: two speakers</p>
+      )}
     </figure>
   );
 }
