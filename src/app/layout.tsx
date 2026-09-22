@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import {
   AccountSignIn,
@@ -19,6 +19,14 @@ export const metadata: Metadata = {
   // Set on the root layout so every route, including ones added later, is
   // kept out of search results (#131); robots.ts is the second mechanism.
   robots: { index: false, follow: false },
+};
+
+// The browser's own chrome and the platform's form and scrollbar colours: ink
+// mode, whatever the system setting is. The value is --color-bg for ink in
+// src/design/tokens.css, and tests/viewport.test.ts fails if the two drift.
+export const viewport: Viewport = {
+  themeColor: "#1a1a18",
+  colorScheme: "dark",
 };
 
 // The dashboard is an app surface, so it takes the identity's ink mode; the

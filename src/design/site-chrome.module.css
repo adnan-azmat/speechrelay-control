@@ -36,6 +36,9 @@
   background: none;
   color: var(--color-text);
   font: inherit;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 .menuButton:hover {
   border-color: var(--color-text);
@@ -60,6 +63,10 @@
 }
 .accountAction {
   font-size: var(--text-sm);
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+.accountAction:hover {
+  color: var(--color-text);
 }
 /* The lock-ups (#195). Horizontal is the header; stacked is a centred entry
    point. Both are one link, so the mark and the word are never separately
@@ -124,6 +131,16 @@
   color: var(--color-text);
   font-weight: 600;
 }
+/* The shared chrome's own links take the prose link's hover: ink, at the same
+   pace, so a destination reads the same wherever it appears. */
+.navList a,
+.legalList a {
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+.navList a:hover,
+.legalList a:hover {
+  color: var(--color-text);
+}
 .secondary {
   margin-top: var(--space-3);
 }
@@ -155,8 +172,15 @@
   min-height: var(--control-height);
   padding: 0 var(--space-4);
   border-radius: var(--control-radius);
+  /* A button is not an anchor: without this it takes the platform's form
+     font, and the error and not-found pages use this class on a real
+     <button>. */
+  font: inherit;
   font-weight: 700;
   text-decoration: none;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 .button {
   border: 1px solid var(--color-accent);
@@ -181,6 +205,24 @@
 .button:active,
 .buttonSecondary:active {
   transform: translateY(1px);
+}
+/* Forced colours replaces the palette, so a control's boundary is re-stated in
+   a system colour rather than left to whatever the fill was. */
+@media (forced-colors: active) {
+  .button,
+  .buttonSecondary,
+  .menuButton {
+    border: 1px solid ButtonText;
+  }
+}
+
+/* A row of controls: the page's action and its alternatives. Used by the
+   error and not-found pages, which are the same shape on every site. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 /* Narrow: the destinations and the account fold behind the one labelled button

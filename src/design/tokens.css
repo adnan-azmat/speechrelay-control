@@ -176,6 +176,14 @@
      border. */
   --focus-ring: 3px solid var(--color-focus);
   --focus-ring-offset: 3px;
+
+  /* Motion. Duration and easing are tokens because motion only ever answers an
+     action — a control changing under the pointer, a state confirming — and it
+     should read at the same pace everywhere. Nothing entrance-animates. The
+     one guard in base.css stops all of it under prefers-reduced-motion. */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
 /* Ink — the same document after dark, for the playground and the dashboard.

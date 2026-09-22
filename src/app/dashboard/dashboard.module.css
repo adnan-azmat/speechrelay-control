@@ -190,6 +190,40 @@
   font-weight: 700;
 }
 
+/* The dashboard's loading shape (#167). The placeholders take the same rows
+   and heights as the content they replace, so nothing moves when the data
+   arrives, and they do not animate. */
+.placeholderChip {
+  display: inline-block;
+  width: 8rem;
+  height: var(--control-height);
+  border-radius: var(--control-radius);
+  background: var(--color-surface-inset);
+}
+
+.placeholderTable {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.placeholderTable span {
+  height: var(--control-height);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-inset);
+}
+
+/* Read by assistive technology and absent from the visual layout. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* A grid item's automatic minimum size is its content's: without this, a wide
    table widens the page at 375px instead of scrolling inside its own box, the
    same trap #122 found in the docs. */

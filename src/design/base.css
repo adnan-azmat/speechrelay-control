@@ -54,6 +54,15 @@ h3 {
 }
 a {
   color: var(--color-accent);
+  /* The underline sits clear of descenders at every size in the scale. */
+  text-underline-offset: 0.15em;
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+/* A prose link answers hover by taking ink. A link styled as a control carries
+   a class and keeps the control contract in site-chrome.module.css, so this
+   rule deliberately does not reach it. */
+a:not([class]):hover {
+  color: var(--color-text);
 }
 code,
 pre {
@@ -105,4 +114,62 @@ button:disabled,
 :focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
+}
+
+/* The one reduced-motion guard for the whole product. It is written against
+   everything rather than a list of today's animations, so a component added
+   later cannot forget it, and nothing depends on the motion: every state it
+   carries is also a visible change or words. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Forced colours: the platform replaces the palette, so the things that must
+   stay perceivable are re-stated in system colours — the focus ring, a code
+   block's edge, the table grid, and a control's boundary. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: var(--focus-ring-offset);
+  }
+  th,
+  td,
+  code,
+  pre {
+    border: 1px solid CanvasText;
+  }
+  button,
+  [aria-disabled="true"] {
+    border: 1px solid ButtonText;
+  }
+}
+
+/* Print is for the paper surfaces — the docs and the legal documents. The
+   chrome is navigation and does not belong on the sheet; an external link
+   prints its address so the reference survives the paper. */
+@media print {
+  body {
+    background: #fff;
+    color: #000;
+  }
+  header,
+  footer {
+    display: none;
+  }
+  main {
+    width: auto;
+    margin: 0;
+    padding: 0;
+  }
+  a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: var(--text-xs);
+  }
 }
