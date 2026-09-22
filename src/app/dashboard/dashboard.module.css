@@ -11,6 +11,89 @@
   align-items: center;
 }
 
+/* The key inventory: one rule-separated row per key, with its facts in a
+   definition list and its action in the same row. Rules rather than cards, per
+   the identity (#173). */
+.keyInventory {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-border);
+}
+
+.keyRow {
+  display: grid;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--color-border);
+  /* A label may be one unbroken word up to 64 characters, and the action
+     repeats it, so anywhere in the row may break rather than widen the page at
+     375px. `anywhere` also shrinks the min-content size, which is what a grid
+     item's automatic minimum would otherwise take from the word. */
+  overflow-wrap: anywhere;
+}
+
+.keyIdentity h3 {
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+.keyId {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.keyFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+}
+
+.keyFacts div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.keyFacts dt {
+  color: var(--color-muted);
+}
+
+.keyFacts dd {
+  margin: 0;
+}
+
+.keyAction {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* Wide enough for facts and action beside the key; below this the same
+   elements stack, so nothing scrolls out of reach at 375px (#173). */
+@media (min-width: 48rem) {
+  .keyRow {
+    /* Both tracks can shrink to nothing, so a 64-character label wraps the
+       action instead of widening the page. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    align-items: start;
+  }
+
+  .keyFacts {
+    grid-column: 1;
+  }
+
+  .keyAction {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+}
+
 .transcript {
   max-height: 24rem;
   overflow: auto;

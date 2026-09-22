@@ -214,7 +214,16 @@ describe("key actions (#157)", () => {
       <KeysPanel
         projectId="project-a"
         apiAccess
-        keys={[{ key_id: "key-a", label: "Production", revoked_at: null }]}
+        keys={[
+          {
+            key_id: "key-a",
+            project_id: "project-a",
+            label: "Production",
+            created_at: new Date("2026-08-28T10:00:00.000Z"),
+            last_used_at: null,
+            revoked_at: null,
+          },
+        ]}
       />,
     );
     expect(html).toContain('role="status"');
@@ -237,6 +246,80 @@ describe("key actions (#157)", () => {
       "utf8",
     );
     expect(source.indexOf("<UsageTable")).toBeLessThan(source.indexOf("<nav"));
+  });
+});
+
+describe("key inventory (#173)", () => {
+  const keys = [
+    {
+      key_id: "key-a",
+      project_id: "project-a",
+      label: "Production",
+      created_at: new Date("2026-08-28T10:00:00.000Z"),
+      last_used_at: null,
+      revoked_at: null,
+    },
+    {
+      key_id: "key-b",
+      project_id: "project-a",
+      label: "Old key",
+      created_at: new Date("2026-08-27T10:00:00.000Z"),
+      last_used_at: new Date("2026-08-27T11:00:00.000Z"),
+      revoked_at: new Date("2026-08-28T11:00:00.000Z"),
+    },
+  ];
+
+  /** The markup of the one row whose text contains `label`. */
+  function row(html: string, label: string) {
+    return (
+      html.match(
+        new RegExp(`<li[^>]*>(?:(?!</li>).)*${label}(?:(?!</li>).)*</li>`, "s"),
+      )?.[0] ?? ""
+    );
+  }
+
+  it("lists active and revoked keys in one inventory with each action in its own row", () => {
+    const html = renderToStaticMarkup(
+      <KeysPanel projectId="project-a" apiAccess keys={keys} />,
+    );
+
+    expect(html).toMatch(
+      /<ul[^>]*>(?:(?!<\/ul>).)*Production(?:(?!<\/ul>).)*Old key(?:(?!<\/ul>).)*<\/ul>/s,
+    );
+
+    const active = row(html, "Production");
+    expect(active).toContain("key-a");
+    expect(active).toContain("Key ID");
+    expect(active).toContain("Created");
+    expect(active).toContain("Last used");
+    expect(active).toContain("Never");
+    expect(active).toContain("Active");
+    expect(active).toContain("Revoke Production");
+
+    const revoked = row(html, "Old key");
+    expect(revoked).toContain("key-b");
+    expect(revoked).toContain("Revoked");
+    expect(revoked).not.toContain("Revoke Old key");
+  });
+
+  it("offers no action at all for a revoked key", () => {
+    const html = renderToStaticMarkup(
+      <KeysPanel projectId="project-a" apiAccess={false} keys={[keys[1]!]} />,
+    );
+    expect(html).toContain("Revoked");
+    expect(html).not.toContain("<button");
+  });
+
+  it("lets a long label break instead of widening the page at 375px", () => {
+    // A label may be one unbroken word up to 64 characters, and the action
+    // repeats it, so the row must allow breaks; without this the page scrolled
+    // horizontally in a 375px probe.
+    const css = readFileSync(
+      join(process.cwd(), "src/app/dashboard/dashboard.module.css"),
+      "utf8",
+    );
+    const row = css.match(/\.keyRow\s*\{[^}]*\}/s)?.[0] ?? "";
+    expect(row).toContain("overflow-wrap: anywhere");
   });
 });
 

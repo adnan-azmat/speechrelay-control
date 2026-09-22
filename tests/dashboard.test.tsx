@@ -1,11 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { KeyTable, type DashboardKey } from "@/app/dashboard/key-table";
+import { KeyInventory, type DashboardKey } from "@/app/dashboard/key-inventory";
 import { RetentionPanel } from "@/app/dashboard/retention-panel";
 import { UsageTable, summarizeQuota } from "@/app/dashboard/usage-table";
 import type { UsageKey } from "@/lib/dashboard/usage";
 
-describe("dashboard key table", () => {
+describe("dashboard key inventory", () => {
   it("renders key metadata and never sensitive key material or external assets", () => {
     const keys: (DashboardKey & { salt: string; digest: string })[] = [
       {
@@ -29,7 +29,7 @@ describe("dashboard key table", () => {
         digest: "another-digest-must-not-render",
       },
     ];
-    const markup = renderToStaticMarkup(<KeyTable keys={keys} />);
+    const markup = renderToStaticMarkup(<KeyInventory keys={keys} />);
 
     expect(markup).toContain("Production");
     expect(markup).toContain("active-key-id");

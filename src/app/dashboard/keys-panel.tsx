@@ -9,13 +9,8 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { ApiAccessNotice } from "./api-access-notice";
+import { KeyInventory, type DashboardKey } from "./key-inventory";
 import { singleFlight } from "./requests";
-
-type Key = {
-  key_id: string;
-  label: string;
-  revoked_at: Date | null;
-};
 
 export function KeysPanel({
   projectId,
@@ -23,7 +18,7 @@ export function KeysPanel({
   apiAccess,
 }: {
   projectId: string;
-  keys: Key[];
+  keys: DashboardKey[];
   apiAccess: boolean;
 }) {
   const router = useRouter();
@@ -177,6 +172,57 @@ export function KeysPanel({
     issueRef.current?.focus();
   }
 
+  // Confirmation, pending, copy and focus behaviour follow #157; the row it
+  // appears in is the only thing that changed (#173).
+  function renderAction(key: DashboardKey) {
+    if (key.revoked_at) return null;
+    const confirming = confirmingRevoke === key.key_id;
+    const revoking = pendingRevoke === key.key_id;
+    if (confirming) {
+      return (
+        <div
+          role="group"
+          aria-labelledby="revoke-confirmation-copy"
+          onKeyDown={handleConfirmationKeyDown}
+        >
+          <p id="revoke-confirmation-copy">
+            Revoke {key.label}? This cannot be undone.
+          </p>
+          <button
+            ref={confirmRef}
+            type="button"
+            disabled={revoking}
+            aria-busy={revoking}
+            onClick={() => void revoke(key.key_id)}
+          >
+            {revoking
+              ? `Revoking ${key.label}…`
+              : `Confirm revoke ${key.label}`}
+          </button>{" "}
+          <button
+            type="button"
+            disabled={revoking}
+            onClick={() => cancelRevoke(key.key_id)}
+          >
+            Cancel
+          </button>
+        </div>
+      );
+    }
+    return (
+      <button
+        ref={(button) => {
+          if (button) revokeRefs.current.set(key.key_id, button);
+          else revokeRefs.current.delete(key.key_id);
+        }}
+        type="button"
+        onClick={() => beginRevoke(key.key_id, key.label)}
+      >
+        Revoke {key.label}
+      </button>
+    );
+  }
+
   return (
     <section>
       {apiAccess ? (
@@ -227,58 +273,12 @@ export function KeysPanel({
           </p>
         </section>
       ) : null}
-      <h3>Active keys</h3>
-      {keys
-        .filter((key) => !key.revoked_at)
-        .map((key) => {
-          const confirming = confirmingRevoke === key.key_id;
-          const revoking = pendingRevoke === key.key_id;
-          if (confirming) {
-            return (
-              <div
-                key={key.key_id}
-                role="group"
-                aria-labelledby="revoke-confirmation-copy"
-                onKeyDown={handleConfirmationKeyDown}
-              >
-                <p id="revoke-confirmation-copy">
-                  Revoke {key.label}? This cannot be undone.
-                </p>
-                <button
-                  ref={confirmRef}
-                  type="button"
-                  disabled={revoking}
-                  aria-busy={revoking}
-                  onClick={() => void revoke(key.key_id)}
-                >
-                  {revoking
-                    ? `Revoking ${key.label}…`
-                    : `Confirm revoke ${key.label}`}
-                </button>{" "}
-                <button
-                  type="button"
-                  disabled={revoking}
-                  onClick={() => cancelRevoke(key.key_id)}
-                >
-                  Cancel
-                </button>
-              </div>
-            );
-          }
-          return (
-            <button
-              key={key.key_id}
-              ref={(button) => {
-                if (button) revokeRefs.current.set(key.key_id, button);
-                else revokeRefs.current.delete(key.key_id);
-              }}
-              type="button"
-              onClick={() => beginRevoke(key.key_id, key.label)}
-            >
-              Revoke {key.label}
-            </button>
-          );
-        })}
+      <h3>Keys</h3>
+      {keys.length > 0 ? (
+        <KeyInventory keys={keys} renderAction={renderAction} />
+      ) : (
+        <p>No keys in this project yet.</p>
+      )}
     </section>
   );
 }

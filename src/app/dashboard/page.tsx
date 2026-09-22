@@ -12,10 +12,8 @@ import {
 import { AccountNotReady } from "./account-not-ready";
 import styles from "./dashboard.module.css";
 import { KeysPanel } from "./keys-panel";
-import { KeyTable } from "./key-table";
 import { NextStep } from "./next-step";
 import { ScopeSwitcher } from "./scope-switcher";
-import { ScrollRegion } from "./scroll-region";
 
 const TITLE = "Dashboard";
 
@@ -81,13 +79,6 @@ export default async function DashboardPage({
             View usage and quota
           </Link>
         </p>
-        {keys.length > 0 ? (
-          <ScrollRegion className={styles.tableScroll} label="API keys">
-            <KeyTable keys={keys} />
-          </ScrollRegion>
-        ) : (
-          <p>No keys in this project yet.</p>
-        )}
         <KeysPanel projectId={project.id} keys={keys} apiAccess={apiAccess} />
       </section>
     </>
