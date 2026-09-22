@@ -26,54 +26,11 @@ import {
 import { runRetentionSweep } from "@/lib/retention-sweep";
 import { digest, formatTimestamp } from "@/lib/keystore";
 import { setDbForTests } from "@/db/client";
+import { BlobStore } from "./helpers/blob-store";
 import { freshDb } from "./helpers/db";
 
 const NOW = new Date("2026-09-18T00:00:00.000Z");
 const AFTER_GRACE = new Date(NOW.valueOf() + 24 * 60 * 60 * 1000 + 1);
-
-class BlobStore implements ContentBlobClient {
-  readonly blobs = new Map<string, string>();
-  deletesBeforeFailure = Infinity;
-
-  put(directory: string) {
-    this.blobs.set(`${directory}audio.wav`, "RIFF");
-    this.blobs.set(`${directory}transcript.jsonl`, '{"text":"hello"}');
-    this.blobs.set(`${directory}manifest.json`, "{}");
-  }
-
-  names(prefix: string) {
-    return [...this.blobs.keys()].filter((name) => name.startsWith(prefix));
-  }
-
-  async listSessionDirectories(prefix: string) {
-    const sessions = new Set(
-      this.names(prefix).map(
-        (name) => name.slice(prefix.length).split("/")[0] ?? "",
-      ),
-    );
-    return [...sessions].map((sessionId) => ({
-      sessionId,
-      blobPrefix: `${prefix}${sessionId}/`,
-    }));
-  }
-
-  async readText(blobName: string) {
-    return this.blobs.get(blobName) ?? null;
-  }
-
-  async listBlobNames(prefix: string) {
-    return this.names(prefix);
-  }
-
-  async deleteBlob(blobName: string) {
-    if (this.deletesBeforeFailure-- <= 0) throw new Error("injected");
-    this.blobs.delete(blobName);
-  }
-
-  async signReadUrl(): Promise<string> {
-    throw new Error("not used by account deletion");
-  }
-}
 
 function keyRecord(keyId: string, secret: string) {
   const salt = "00".repeat(16);

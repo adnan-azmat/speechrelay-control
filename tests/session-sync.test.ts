@@ -1,20 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as list } from "@/app/api/sessions/route";
 import { GET as download } from "@/app/api/sessions/[sessionId]/download/route";
-import type {
-  ContentBlobClient,
-  SessionBlobDirectory,
-} from "@/lib/content-blob";
 import { ContentTooLargeError } from "@/lib/content-blob";
 import { deleteSession } from "@/lib/sessions";
-import {
-  MAX_DIRECTORIES_PER_OWNER,
-  MAX_SYNC_SESSIONS,
-  syncSessionsForUser,
-} from "@/lib/session-sync";
+import { MAX_SYNC_SESSIONS, syncSessionsForUser } from "@/lib/session-sync";
 import {
   accounts,
   memberships,
@@ -25,6 +17,7 @@ import {
   storedSessions,
   users,
 } from "@/db/schema";
+import { BlobStore } from "./helpers/blob-store";
 import { freshDb } from "./helpers/db";
 
 const contentNames = [
@@ -35,38 +28,6 @@ const contentNames = [
   "AZURE_CONTENT_TENANT_ID",
   "AZURE_CONTENT_PREFIX",
 ];
-
-class FakeContentBlobClient implements ContentBlobClient {
-  readonly prefixes: string[] = [];
-  readonly limits: Array<number | undefined> = [];
-  constructor(
-    private readonly directories = new Map<string, SessionBlobDirectory[]>(),
-    private readonly texts = new Map<string, string | null>(),
-  ) {}
-
-  async listSessionDirectories(prefix: string, limit?: number) {
-    this.prefixes.push(prefix);
-    this.limits.push(limit);
-    return this.directories.get(prefix) ?? [];
-  }
-
-  readonly reads: string[] = [];
-
-  async readText(blobName: string) {
-    this.reads.push(blobName);
-    return this.texts.get(blobName) ?? null;
-  }
-
-  async listBlobNames() {
-    return [];
-  }
-
-  async deleteBlob() {}
-
-  async signReadUrl(): Promise<string> {
-    throw new Error("not used by sync");
-  }
-}
 
 function request() {
   return new Request("https://control.example/api/sessions", {
@@ -109,14 +70,11 @@ function clientFor(
   sessionId: string,
   manifestText: string | null = manifest(),
 ) {
-  const directory = `${prefix}${sessionId}/`;
-  return new FakeContentBlobClient(
-    new Map([[prefix, [{ sessionId, blobPrefix: directory }]]]),
-    new Map([
-      [`${directory}manifest.json`, manifestText],
-      [`${directory}transcript.jsonl`, '{"text":"hello"}'],
-    ]),
-  );
+  const store = new BlobStore();
+  store.blobs.set(`${prefix}${sessionId}/transcript.jsonl`, '{"text":"hello"}');
+  if (manifestText !== null)
+    store.blobs.set(`${prefix}${sessionId}/manifest.json`, manifestText);
+  return store;
 }
 
 async function seed() {
@@ -163,6 +121,15 @@ async function seed() {
 
 beforeEach(() => {
   for (const name of contentNames) delete process.env[name];
+  // Fixture sessions start 2026-09-07 with seven-day retention. Content past
+  // its retention becomes a deletion intent rather than history (#215), so
+  // pin the clock inside that window. Only Date is faked; timers stay real.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("session content sync", () => {
@@ -207,21 +174,12 @@ describe("session content sync", () => {
     try {
       await seed();
       const prefix = "content/v1/7d/key-a/";
-      const client = new FakeContentBlobClient(
-        new Map([
-          [
-            prefix,
-            [{ sessionId: "session-1", blobPrefix: `${prefix}session-1/` }],
-          ],
-        ]),
-        new Map([
-          [
-            `${prefix}session-1/manifest.json`,
-            manifest({ transcript_lines: 2 }),
-          ],
-          [`${prefix}session-1/transcript.jsonl`, storedJsonl],
-        ]),
+      const client = new BlobStore();
+      client.blobs.set(
+        `${prefix}session-1/manifest.json`,
+        manifest({ transcript_lines: 2 }),
       );
+      client.blobs.set(`${prefix}session-1/transcript.jsonl`, storedJsonl);
       await syncSessionsForUser("user-a", client);
       const sessionParams = {
         params: Promise.resolve({ sessionId: "session-1" }),
@@ -251,6 +209,11 @@ describe("session content sync", () => {
 
   it("materialises an API session for a member project", async () => {
     const { db, project } = await seed();
+    // API content defaults to Off; a project that keeps content opts in.
+    await db
+      .update(projects)
+      .set({ contentRetentionSeconds: 2592000 })
+      .where(eq(projects.id, project.id));
     const prefix = `content/v1/30d/${project.id}/`;
     await syncSessionsForUser(
       "user-a",
@@ -301,28 +264,17 @@ describe("session content sync", () => {
       [keyPrefix, "api-in-key", { surface: "api" }],
       [keyPrefix, "no-surface", { surface: undefined }],
     ];
-    const client = new FakeContentBlobClient(
-      new Map(
-        [keyPrefix, projectPrefix].map((prefix) => [
-          prefix,
-          cases
-            .filter(([listed]) => listed === prefix)
-            .map(([, sessionId]) => ({
-              sessionId,
-              blobPrefix: `${prefix}${sessionId}/`,
-            })),
-        ]),
-      ),
-      new Map(
-        cases.flatMap(([prefix, sessionId, overrides]) => [
-          [
-            `${prefix}${sessionId}/manifest.json`,
-            manifest({ session_id: sessionId, ...overrides }),
-          ],
-          [`${prefix}${sessionId}/transcript.jsonl`, '{"text":"hello"}'],
-        ]),
-      ),
-    );
+    const client = new BlobStore();
+    for (const [prefix, sessionId, overrides] of cases) {
+      client.blobs.set(
+        `${prefix}${sessionId}/manifest.json`,
+        manifest({ session_id: sessionId, ...overrides }),
+      );
+      client.blobs.set(
+        `${prefix}${sessionId}/transcript.jsonl`,
+        '{"text":"hello"}',
+      );
+    }
     await syncSessionsForUser("user-a", client);
     expect(await db.select().from(storedSessions)).toHaveLength(0);
   });
@@ -346,12 +298,14 @@ describe("session content sync", () => {
       grantedAt: new Date(),
     });
 
-    const client = new FakeContentBlobClient();
+    const client = new BlobStore();
     await syncSessionsForUser("user-a", client);
 
     // Exact, not containment: the whole point is that nothing else was asked
     // for, and a containment check cannot say that.
-    expect([...client.prefixes].sort()).toEqual(
+    expect(
+      [...new Set(client.listings.map((call) => call.prefix))].sort(),
+    ).toEqual(
       [
         "content/v1/7d/key-a/",
         "content/v1/30d/key-a/",
@@ -429,15 +383,11 @@ describe("session content sync", () => {
         retentionSeconds: 604800,
         expiresAt: new Date("2026-09-14T00:00:00.000Z"),
       });
-      const outage = await syncSessionsForUser("user-a", {
-        listSessionDirectories: async () => {
-          throw new Error("Azure unavailable");
-        },
-        readText: async () => null,
-        listBlobNames: async () => [],
-        deleteBlob: async () => {},
-        signReadUrl: async () => "",
-      });
+      const failing = new BlobStore();
+      failing.onList = () => {
+        throw new Error("Azure unavailable");
+      };
+      const outage = await syncSessionsForUser("user-a", failing);
       expect(outage).toEqual({ status: "failed", inserted: 0 });
       // No blob client is configured here, which is not a confirmed sync either.
       const response = await list(request());
@@ -469,47 +419,29 @@ describe("session content sync", () => {
     expect(await db.select().from(storedSessions)).toHaveLength(0);
   });
 
-  it("asks the blob store for at most the per-owner directory limit", async () => {
-    await seed();
-    const client = clientFor("content/v1/7d/key-a/", "session-1");
-    await syncSessionsForUser("user-a", client);
-    expect(client.limits.length).toBeGreaterThan(0);
-    expect(
-      client.limits.every((limit) => limit === MAX_DIRECTORIES_PER_OWNER),
-    ).toBe(true);
-  });
-
   it("bounds downloads and inserts per request and continues on the next", async () => {
     const { db } = await seed();
     const prefix = "content/v1/7d/key-a/";
     const total = MAX_SYNC_SESSIONS + 5;
-    const texts = new Map<string, string | null>();
+    const client = new BlobStore();
     for (let index = 0; index < total; index += 1) {
-      texts.set(
+      client.blobs.set(
         `${prefix}session-${index}/manifest.json`,
         manifest({ session_id: `session-${index}` }),
       );
-      texts.set(
+      client.blobs.set(
         `${prefix}session-${index}/transcript.jsonl`,
         '{"text":"hello"}',
       );
     }
-    const client = new FakeContentBlobClient(
-      new Map([
-        [
-          prefix,
-          Array.from({ length: total }, (_, index) => ({
-            sessionId: `session-${index}`,
-            blobPrefix: `${prefix}session-${index}/`,
-          })),
-        ],
-      ]),
-      texts,
-    );
 
-    expect(await syncSessionsForUser("user-a", client)).toMatchObject({
-      status: "complete",
+    // The first request stops at the insert cap and says so; the second
+    // resumes from the stored marker instead of starting over.
+    expect(await syncSessionsForUser("user-a", client)).toEqual({
+      status: "partial",
       inserted: MAX_SYNC_SESSIONS,
+      reason: "budget",
+      retryAfterSeconds: 1,
     });
     expect(await syncSessionsForUser("user-a", client)).toMatchObject({
       status: "complete",
@@ -525,33 +457,21 @@ describe("session content sync", () => {
   it("skips one oversized transcript instead of failing the whole sync", async () => {
     const { db } = await seed();
     const prefix = "content/v1/7d/key-a/";
-    const client: ContentBlobClient = {
-      listSessionDirectories: async (listed) =>
-        listed === prefix
-          ? [
-              { sessionId: "big", blobPrefix: `${prefix}big/` },
-              { sessionId: "ok", blobPrefix: `${prefix}ok/` },
-            ]
-          : [],
-      readText: async (blobName) => {
-        if (blobName.endsWith("big/transcript.jsonl")) {
-          throw new ContentTooLargeError();
-        }
-        if (blobName.endsWith("manifest.json")) {
-          return manifest({
-            session_id: blobName.includes("big") ? "big" : "ok",
-          });
-        }
-        if (blobName.endsWith("transcript.jsonl")) return '{"text":"hello"}';
-        return null;
-      },
-      listBlobNames: async () => [],
-      deleteBlob: async () => {},
-      signReadUrl: async () => "",
+    const client = new BlobStore();
+    client.put(`${prefix}big/`, manifest({ session_id: "big" }));
+    client.put(`${prefix}ok/`, manifest({ session_id: "ok" }));
+    const read = client.readText.bind(client);
+    client.readText = async (blobName: string) => {
+      if (blobName.endsWith("big/transcript.jsonl"))
+        throw new ContentTooLargeError();
+      return read(blobName);
     };
 
+    // The oversized directory is deferred, not dropped, so the history is
+    // not complete while it remains.
     expect(await syncSessionsForUser("user-a", client)).toMatchObject({
-      status: "complete",
+      status: "partial",
+      reason: "retry",
       inserted: 1,
     });
     const rows = await db.select().from(storedSessions);

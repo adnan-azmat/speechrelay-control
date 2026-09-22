@@ -5,6 +5,7 @@ import {
   accounts,
   apiKeys,
   contentDeletions,
+  contentScanProgress,
   memberships,
   organizations,
   playgroundGrants,
@@ -256,6 +257,15 @@ async function finalizeAccountDeletion(
       await tx
         .delete(organizations)
         .where(inArray(organizations.id, scope.ownedOrganizationIds));
+    }
+
+    // Scan checkpoints for the removed owners go with them (#215), after the
+    // owner rows so locks are taken in the order history uses: owner, then
+    // progress. Tombstones and deletion intents stay.
+    if (scope.owners.length > 0) {
+      await tx
+        .delete(contentScanProgress)
+        .where(inArray(contentScanProgress.ownerId, scope.owners));
     }
 
     await tx.delete(users).where(eq(users.id, userId));

@@ -4,6 +4,7 @@ import { getDb } from "@/db/client";
 import {
   contentDeletions,
   memberships,
+  playgroundGrants,
   playgroundSettings,
   projects,
   storedSessions,
@@ -19,6 +20,7 @@ import {
 import {
   recordSessionDeletion,
   retryContentDeletions,
+  type DeletionClient,
 } from "@/lib/content-deletion";
 import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
 import {
@@ -297,7 +299,7 @@ export async function getSessionAudioUrl(
 export async function deleteSession(
   userId: string,
   sessionId: string,
-  client: ContentBlobClient | null = contentBlobClientFromEnv(),
+  client: DeletionClient | null = contentBlobClientFromEnv(),
 ) {
   const db = getDb();
   const visible = await findSession(userId, sessionId, true);
@@ -306,6 +308,21 @@ export async function deleteSession(
   const now = new Date();
   // Do not filter deletedAt: a second delete must not become an existence oracle.
   const row = await db.transaction(async (tx) => {
+    // The same owner-row lock history discovery takes before it inserts
+    // (#215), so the two decisions about this session are serialized.
+    if (visible.surface === "playground") {
+      await tx
+        .select({ keyId: playgroundGrants.keyId })
+        .from(playgroundGrants)
+        .where(eq(playgroundGrants.keyId, visible.key_id))
+        .for("update");
+    } else if (visible.project_id) {
+      await tx
+        .select({ id: projects.id })
+        .from(projects)
+        .where(eq(projects.id, visible.project_id))
+        .for("update");
+    }
     const [deleted] = await tx
       .update(storedSessions)
       .set({

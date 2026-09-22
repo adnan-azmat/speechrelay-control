@@ -24,54 +24,11 @@ import {
   storedSessions,
   users,
 } from "@/db/schema";
+import { BlobStore } from "./helpers/blob-store";
 import { freshDb } from "./helpers/db";
 
 const NOW = new Date("2026-09-07T00:00:00.000Z");
 const AFTER_GRACE = new Date(NOW.valueOf() + LATE_UPLOAD_GRACE_MS + 1000);
-
-/** A blob container in memory, with deletes that can be made to fail. */
-class BlobStore implements ContentBlobClient {
-  readonly blobs = new Map<string, string>();
-  deletesBeforeFailure = Infinity;
-
-  put(directory: string, manifest: Record<string, unknown>) {
-    this.blobs.set(`${directory}audio.wav`, "RIFF");
-    this.blobs.set(`${directory}transcript.jsonl`, '{"text":"hello"}');
-    this.blobs.set(`${directory}manifest.json`, JSON.stringify(manifest));
-  }
-
-  names(prefix: string) {
-    return [...this.blobs.keys()].filter((name) => name.startsWith(prefix));
-  }
-
-  async listSessionDirectories(prefix: string) {
-    const directories = new Set(
-      this.names(prefix).map(
-        (name) => name.slice(prefix.length).split("/")[0] ?? "",
-      ),
-    );
-    return [...directories].map((sessionId) => ({
-      sessionId,
-      blobPrefix: `${prefix}${sessionId}/`,
-    }));
-  }
-
-  async readText(blobName: string) {
-    return this.blobs.get(blobName) ?? null;
-  }
-
-  async listBlobNames(prefix: string) {
-    return this.names(prefix);
-  }
-
-  async deleteBlob(blobName: string) {
-    if (this.deletesBeforeFailure-- <= 0) throw new Error("injected");
-    this.blobs.delete(blobName);
-  }
-  async signReadUrl(): Promise<string> {
-    throw new Error("not used by deletion");
-  }
-}
 
 const playgroundManifest = (
   JSON.parse(
@@ -146,7 +103,14 @@ async function seed() {
   if (!organization) throw new Error("seed organization");
   const [project] = await db
     .insert(projects)
-    .values({ name: "P", slug: "p", organizationId: organization.id })
+    // API content defaults to Off; this project keeps it for 30 days so its
+    // session is history, not an immediate deletion.
+    .values({
+      name: "P",
+      slug: "p",
+      organizationId: organization.id,
+      contentRetentionSeconds: 2592000,
+    })
     .returning();
   if (!project) throw new Error("seed project");
   await db.insert(memberships).values(
@@ -209,6 +173,12 @@ describe("content deletion", () => {
     store.put("content/v1/7d/key-a/s1/", manifest("s1", "key-a"));
     await retryContentDeletions("user-a", store, AFTER_GRACE);
     expect(store.names("content/v1/7d/key-a/s1/")).toEqual([]);
+    // A pass that found content never completes the intent; only a later
+    // pass that lists every tier empty does.
+    expect(
+      (await db.select().from(contentDeletions))[0]?.completedAt,
+    ).toBeNull();
+    await retryContentDeletions("user-a", store, AFTER_GRACE);
     expect((await db.select().from(contentDeletions))[0]?.completedAt).toEqual(
       AFTER_GRACE,
     );
@@ -248,7 +218,11 @@ describe("content deletion", () => {
       status: "pending",
     });
     store.deletesBeforeFailure = Infinity;
-    await retryContentDeletions("user-a", store, NOW);
+    // A request retries within three listing pages, one per tier, so the two
+    // erased keys take one request each, least recently attempted first.
+    // Each request is stamped later, as real ones are.
+    await retryContentDeletions("user-a", store, new Date(NOW.valueOf() + 1));
+    await retryContentDeletions("user-a", store, new Date(NOW.valueOf() + 2));
     expect(store.names("content/v1/7d/key-a/")).toEqual([]);
     expect(store.names("content/v1/30d/key-old/")).toEqual([]);
 
@@ -264,7 +238,14 @@ describe("content deletion", () => {
     expect(await playgroundErasureStatus("user-a")).toEqual({
       status: "pending",
     });
-    await retryContentDeletions("user-a", store, AFTER_GRACE);
+    // One request per key, and one more to confirm key-a empty after the
+    // late upload was deleted.
+    for (let request = 0; request < 3; request += 1)
+      await retryContentDeletions(
+        "user-a",
+        store,
+        new Date(AFTER_GRACE.valueOf() + request),
+      );
     expect(store.names("content/v1/7d/key-a/")).toEqual([]);
     expect(await playgroundErasureStatus("user-a")).toEqual({
       status: "complete",

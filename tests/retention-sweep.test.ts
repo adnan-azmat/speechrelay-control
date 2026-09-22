@@ -19,52 +19,11 @@ import { RETENTION_7_DAYS, RETENTION_90_DAYS } from "@/lib/retention";
 import { runRetentionSweep } from "@/lib/retention-sweep";
 import { listSessions } from "@/lib/sessions";
 import { syncSessionsForUser } from "@/lib/session-sync";
+import { BlobStore } from "./helpers/blob-store";
 import { freshDb } from "./helpers/db";
 
 const NOW = new Date("2026-09-07T00:00:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
-
-class BlobStore implements ContentBlobClient {
-  readonly blobs = new Map<string, string>();
-
-  put(directory: string, manifest: Record<string, unknown>) {
-    this.blobs.set(`${directory}audio.wav`, "RIFF");
-    this.blobs.set(`${directory}transcript.jsonl`, '{"text":"hello"}');
-    this.blobs.set(`${directory}manifest.json`, JSON.stringify(manifest));
-  }
-
-  names(prefix: string) {
-    return [...this.blobs.keys()].filter((name) => name.startsWith(prefix));
-  }
-
-  async listSessionDirectories(prefix: string) {
-    const directories = new Set(
-      this.names(prefix).map(
-        (name) => name.slice(prefix.length).split("/")[0] ?? "",
-      ),
-    );
-    return [...directories].map((sessionId) => ({
-      sessionId,
-      blobPrefix: `${prefix}${sessionId}/`,
-    }));
-  }
-
-  async readText(blobName: string) {
-    return this.blobs.get(blobName) ?? null;
-  }
-
-  async listBlobNames(prefix: string) {
-    return this.names(prefix);
-  }
-
-  async deleteBlob(blobName: string) {
-    this.blobs.delete(blobName);
-  }
-
-  async signReadUrl(): Promise<string> {
-    throw new Error("not used by the sweep");
-  }
-}
 
 const playgroundManifest = (
   JSON.parse(

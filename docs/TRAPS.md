@@ -33,8 +33,17 @@ Never ask for or print the value; the owner sets it in `speechrelay-app`.
 **`BlobClient.exists()` swallows only a 404; so must any replacement.**
 A blanket `.catch(() => null)` turns an auth or network outage into "no stored sessions". Catch `statusCode === 404`, rethrow the rest.
 
-**Test fakes of `ContentBlobClient` must gain every new method.**
-The typecheck reports it first, not the test run.
+**Test fakes of the content clients must gain every new method.**
+The typecheck reports it first, not the test run. Use the shared in-memory `tests/helpers/blob-store.ts`, which has Azure's listing shape (lexical order, opaque marker, `limit` honoured); a fake that ignores `limit` let the #212 symptom pass against the old code (#215).
+
+**History discovery records expired content as a deletion intent, not a row.**
+2026-09-23 (#215): a fixture session past its retention on the real clock, or API content under the Off default, is never inserted. Pin `Date` inside the fixture's window (`vi.useFakeTimers({ toFake: ["Date"] })`) and give a fixture project a retention setting.
+
+**A PL/pgSQL `raise` inside a Drizzle PGlite transaction leaves the session aborted.**
+2026-09-23 (#215): later queries fail with "current transaction is aborted"; `select 1/0` and a constraint violation roll back correctly. Inject SQL failures in tests with a constraint, not a trigger.
+
+**Fairness tests need distinct timestamps.**
+Deletion retry orders by `last_attempt_at`; with every call stamped at one frozen `NOW` the tie always goes to the same intent. Stamp each simulated request later, as real ones are.
 
 **A returned SAS string proves nothing about access.**
 Signing is local: `sr-content-control` can mint a SAS for a `models` blob and the service answers 403. Check the HTTP status.

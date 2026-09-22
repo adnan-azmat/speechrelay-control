@@ -7,7 +7,7 @@ import { apiKeys, memberships, organizations, projects } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
 import type { HistoryResult, SessionDetailView } from "@/lib/dashboard/types";
 import { getSessionDetail, listSessions } from "@/lib/sessions";
-import { syncSessionsForUser } from "@/lib/session-sync";
+import { legacySync, syncSessionsForUser } from "@/lib/session-sync";
 import type { RetentionSeconds } from "@/lib/retention";
 import { transcriptText } from "@/lib/transcript";
 
@@ -162,10 +162,8 @@ export async function initialHistory(userId: string): Promise<HistoryResult> {
         audio_seconds: session.audio_seconds,
         retention_seconds: session.retention_seconds as RetentionSeconds,
       })),
-      sync: sync.status,
-      // Today's producer stops at a cap and still says "complete", so its
-      // result cannot confirm a full check (#215).
-      syncProgress: null,
+      sync: legacySync(sync),
+      syncProgress: sync,
       nextCursor: page.nextCursor,
     };
   } catch {

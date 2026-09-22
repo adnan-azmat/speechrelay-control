@@ -13,7 +13,9 @@ import {
   contentPrefix,
   quoteSegment,
   type ContentBlobClient,
+  type ContentBlobPageClient,
 } from "@/lib/content-blob";
+import { ScanBudget } from "@/lib/content-scan";
 import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
 
 type Db = ReturnType<typeof getDb>;
@@ -74,7 +76,7 @@ export async function recordSessionDeletion(
  */
 export async function requestPlaygroundErasure(
   userId: string,
-  client: ContentBlobClient | null = contentBlobClientFromEnv(),
+  client: DeletionClient | null = contentBlobClientFromEnv(),
   now = new Date(),
 ): Promise<ErasureStatus> {
   const db = getDb();
@@ -196,21 +198,142 @@ export async function contentOwners(db: Db, userId: string) {
   };
 }
 
-/** Runs pending deletions under the user's owners; failures stay pending. */
+export type DeletionClient = Pick<ContentBlobClient, "deleteBlob"> &
+  Pick<ContentBlobPageClient, "listBlobNamePage">;
+type DeletionLimits = { intents: number; deletes: number; pages: number };
+
+// A user request (deleting a session, erasing history, viewing history) gets
+// a small bounded share; whatever is left stays durable for the next request
+// and for the daily sweep.
+const REQUEST_DELETION_LIMITS: DeletionLimits = {
+  intents: 20,
+  deletes: 25,
+  pages: 3,
+};
+
 /** Runs pending deletions under one user's owners; failures stay pending. */
 export async function retryContentDeletions(
   userId: string,
-  client: ContentBlobClient | null = contentBlobClientFromEnv(),
+  client: DeletionClient | null = contentBlobClientFromEnv(),
   now = new Date(),
 ) {
   if (!client) return { attempted: 0, failed: 0 };
   const db = getDb();
   const { keyIds, projectIds } = await contentOwners(db, userId);
-  return retryContentDeletionsForOwners(
-    [...keyIds, ...projectIds],
-    client,
-    now,
-  );
+  const budget = new ScanBudget(10_000);
+  try {
+    return await retryDeletionsBounded(
+      [...keyIds, ...projectIds],
+      client,
+      now,
+      budget,
+      REQUEST_DELETION_LIMITS,
+    );
+  } finally {
+    budget.dispose();
+  }
+}
+
+/**
+ * Bounded deletion retry for request paths (#215). Each attempt lists one
+ * page of at most 25 names per tier, deletes manifests before the rest, and
+ * completes an intent only when, at or after settle_after, all three tiers
+ * list empty in the same attempt. Listing always starts from the prefix
+ * beginning: deletion itself makes progress, so no marker over a mutating
+ * prefix is kept. Intents are taken least recently attempted first, and every
+ * attempt is stamped, so a failing intent cannot starve later ones.
+ */
+export async function retryDeletionsBounded(
+  owners: string[],
+  client: DeletionClient,
+  now: Date,
+  budget: Pick<ScanBudget, "expired" | "operationSignal">,
+  limits: DeletionLimits,
+) {
+  const db = getDb();
+  const uniqueOwners = [...new Set(owners)];
+  if (uniqueOwners.length === 0) return { attempted: 0, failed: 0 };
+  const intents = await db
+    .select()
+    .from(contentDeletions)
+    .where(
+      and(
+        isNull(contentDeletions.completedAt),
+        inArray(contentDeletions.owner, uniqueOwners),
+      ),
+    )
+    .orderBy(
+      sql`${contentDeletions.lastAttemptAt} asc nulls first`,
+      asc(contentDeletions.requestedAt),
+      asc(contentDeletions.owner),
+      asc(contentDeletions.sessionId),
+    )
+    .limit(limits.intents);
+  let pages = 0;
+  let deletes = 0;
+  let attempted = 0;
+  let failed = 0;
+  for (const intent of intents) {
+    if (budget.expired() || pages >= limits.pages || deletes >= limits.deletes)
+      break;
+    attempted += 1;
+    let emptyTiers = 0;
+    try {
+      for (const tier of CONTENT_TIERS) {
+        if (budget.expired() || pages >= limits.pages) break;
+        pages += 1;
+        const session = intent.sessionId
+          ? `${quoteSegment(intent.sessionId)}/`
+          : "";
+        const page = await client.listBlobNamePage({
+          prefix: `${contentPrefix()}/${tier}/${quoteSegment(intent.owner)}/${session}`,
+          continuationToken: null,
+          maxPageSize: 25,
+          signal: budget.operationSignal(),
+        });
+        if (page.names.length === 0 && page.nextToken === null) {
+          emptyTiers += 1;
+          continue;
+        }
+        // Manifest first: sync never materialises a directory without one, so
+        // a pass interrupted halfway cannot bring the session back.
+        const ordered = [
+          ...page.names.filter((name) => name.endsWith("/manifest.json")),
+          ...page.names.filter((name) => !name.endsWith("/manifest.json")),
+        ];
+        for (const name of ordered) {
+          if (budget.expired() || deletes >= limits.deletes) break;
+          deletes += 1;
+          await client.deleteBlob(name, budget.operationSignal());
+        }
+      }
+    } catch (cause) {
+      failed += 1;
+      // The error type only: blob names carry key ids.
+      console.error(
+        `content_delete.failed error=${cause instanceof Error ? cause.name : "unknown"}`,
+      );
+    }
+    await db
+      .update(contentDeletions)
+      .set({
+        attempts: sql`${contentDeletions.attempts} + 1`,
+        lastAttemptAt: now,
+        completedAt:
+          emptyTiers === CONTENT_TIERS.length && now >= intent.settleAfter
+            ? now
+            : null,
+      })
+      .where(
+        and(
+          eq(contentDeletions.owner, intent.owner),
+          eq(contentDeletions.sessionId, intent.sessionId),
+          // A newer erasure request reopens a row; never mark that one done.
+          eq(contentDeletions.requestedAt, intent.requestedAt),
+        ),
+      );
+  }
+  return { attempted, failed };
 }
 
 /** Retries an explicit owner set while an account deletion is in progress. */
