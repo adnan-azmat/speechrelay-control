@@ -6,6 +6,10 @@
 }
 
 .caption {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   margin: 0 0 var(--space-4);
   color: var(--color-muted);
   font-size: var(--text-sm);
@@ -23,19 +27,23 @@
   gap: var(--space-3);
   align-items: start;
   padding-inline-start: var(--space-3);
-  border-inline-start: 0.25rem solid var(--color-speaker-1);
+  --speaker-colour: var(--color-speaker-1);
+  border-inline-start: 0.25rem solid var(--speaker-colour);
 }
 
 .turn[data-speaker="jon"] {
-  border-inline-start-color: var(--color-speaker-2);
+  --speaker-colour: var(--color-speaker-2);
 }
 
 .turn[data-speaker="noor"] {
-  border-inline-start-color: var(--color-speaker-3);
+  --speaker-colour: var(--color-speaker-3);
 }
 
 .speaker {
-  color: var(--color-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--speaker-colour);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   font-weight: 700;
@@ -77,12 +85,183 @@
 }
 
 @media (max-width: 40rem) {
-  .turn,
-  .overlapTurns {
-    grid-template-columns: 1fr;
+  .caption {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .turn {
+    grid-template-columns: 1fr;
     gap: var(--space-1);
+  }
+}
+
+.status {
+  min-inline-size: 19ch;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
+.signal {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 1em;
+}
+
+.signal i {
+  display: block;
+  width: 2px;
+  height: 40%;
+  background: currentColor;
+}
+
+.signal i:nth-child(2) {
+  height: 100%;
+}
+.signal i:nth-child(3) {
+  height: 65%;
+}
+
+.word {
+  opacity: 1;
+}
+
+.replay[data-playback="running"] .word,
+.replay[data-playback="paused"] .word {
+  animation: arrive var(--duration-base) var(--ease-standard) var(--word-start)
+    both;
+}
+
+.replay[data-playback="running"] .signal,
+.replay[data-playback="paused"] .signal {
+  animation: speaking var(--turn-duration) linear var(--turn-start) both;
+}
+
+.replay[data-playback="running"] .signal i,
+.replay[data-playback="paused"] .signal i {
+  animation: voice 480ms ease-in-out infinite alternate;
+}
+
+.signal i:nth-child(2) {
+  animation-delay: -160ms;
+}
+.signal i:nth-child(3) {
+  animation-delay: -320ms;
+}
+
+.clock {
+  display: none;
+}
+.replay[data-playback="running"] .clock,
+.replay[data-playback="paused"] .clock {
+  display: block;
+  position: absolute;
+  width: 0;
+  height: 0;
+  animation: finish 13s linear both;
+}
+
+.replay[data-playback="paused"] .word,
+.replay[data-playback="paused"] .signal,
+.replay[data-playback="paused"] .signal i,
+.replay[data-playback="paused"] .clock {
+  animation-play-state: paused;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-start: var(--space-4);
+}
+
+.replay[data-playback="static"] .controls {
+  visibility: hidden;
+}
+
+.control {
+  min-inline-size: 19ch;
+  white-space: nowrap;
+  min-height: var(--control-height);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--control-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.control:hover {
+  border-color: var(--color-text);
+  background: var(--color-surface-inset);
+}
+.control:active {
+  transform: translateY(1px);
+}
+.control:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.controlNote {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes speaking {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  5%,
+  95% {
+    opacity: 1;
+  }
+}
+@keyframes voice {
+  from {
+    transform: scaleY(0.45);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes finish {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media print, (prefers-reduced-motion: reduce) {
+  .replay .word,
+  .replay .signal,
+  .replay .signal i,
+  .replay .clock {
+    animation: none !important;
+    opacity: 1;
+  }
+  .controls {
+    visibility: hidden;
+  }
+}
+
+@media print {
+  .controls,
+  .status,
+  .clock {
+    display: none !important;
   }
 }
