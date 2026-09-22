@@ -4,20 +4,19 @@
   border-block: 1px solid var(--color-border);
   background: var(--color-surface-inset);
 }
-.caption {
+.controls {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-block-end: var(--space-4);
-  font-size: var(--text-sm);
-  font-weight: 600;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
 }
-.demo {
-  margin-inline-start: var(--space-2);
-  color: var(--color-muted);
-  font-weight: 400;
+.replay[data-ready="false"] .controls {
+  visibility: hidden;
+}
+.audioStatus {
+  margin: var(--space-3) 0 0;
   font-size: var(--text-xs);
+  color: var(--color-muted);
 }
 .stage {
   position: relative;
@@ -70,20 +69,10 @@
   padding-block-start: var(--space-3);
   border-block-start: 1px solid var(--color-border);
 }
-.overlapLabel {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-xs);
-  color: var(--color-muted);
-}
 .overlapTurns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
-}
-.note {
-  margin: var(--space-5) 0 0;
-  color: var(--color-muted);
-  font-size: var(--text-xs);
 }
 .control {
   display: grid;
@@ -109,59 +98,20 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
-.replay[data-playback="static"] .control {
-  visibility: hidden;
-}
 .word {
   opacity: 1;
 }
-.replay[data-playback="running"] .word,
-.replay[data-playback="paused"] .word {
-  animation: arrive var(--duration-base) var(--ease-standard) var(--word-start)
-    both;
+.word[data-visible="false"] {
+  opacity: 0;
 }
-.replay[data-playback="running"] .signal,
-.replay[data-playback="paused"] .signal {
-  animation: speaking var(--turn-duration) linear var(--turn-start) both;
+.signal {
+  opacity: 0.35;
 }
-.replay[data-playback="running"] .signal i,
-.replay[data-playback="paused"] .signal i {
+.turn[data-speaking="true"] .signal {
+  opacity: 1;
+}
+.turn[data-speaking="true"] .signal i {
   animation: voice 420ms ease-in-out var(--bar-delay) infinite alternate;
-}
-.clock {
-  display: none;
-}
-.replay[data-playback="running"] .clock,
-.replay[data-playback="paused"] .clock {
-  display: block;
-  position: absolute;
-  width: 0;
-  height: 0;
-  animation: finish 5s linear both;
-}
-.replay[data-playback="paused"] .word,
-.replay[data-playback="paused"] .signal,
-.replay[data-playback="paused"] .signal i,
-.replay[data-playback="paused"] .clock {
-  animation-play-state: paused;
-}
-@keyframes arrive {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes speaking {
-  0%,
-  100% {
-    opacity: 0.2;
-  }
-  5%,
-  95% {
-    opacity: 1;
-  }
 }
 @keyframes voice {
   from {
@@ -169,14 +119,6 @@
   }
   to {
     transform: scaleY(1);
-  }
-}
-@keyframes finish {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
   }
 }
 @media (max-width: 40rem) {
@@ -191,21 +133,20 @@
     font-size: var(--text-lg);
   }
 }
-@media print, (prefers-reduced-motion: reduce) {
-  .replay .word,
-  .replay .signal,
-  .replay .signal i,
-  .replay .clock {
+@media (prefers-reduced-motion: reduce) {
+  .replay .signal i {
     animation: none !important;
-    opacity: 1;
-  }
-  .control {
-    visibility: hidden;
   }
 }
 @media print {
-  .control,
-  .clock {
+  .controls,
+  .audioStatus {
     display: none !important;
+  }
+  .replay .word {
+    opacity: 1 !important;
+  }
+  .replay .signal i {
+    animation: none !important;
   }
 }

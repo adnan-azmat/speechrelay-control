@@ -20,3 +20,19 @@ They were made with a throwaway script — fontTools to instance the variable fo
 ## Pins
 
 `manifest.json` is not copied. In each repository it records the file hashes and, under `supplier.revision`, the supplier commit that copy was taken from (`null` in the supplier itself). `tests/design-system.test.ts` checks the local files against it offline. Only a comparison with the supplier shows that a copy still matches it, so in a consumer run `node scripts/vendor-pin.mjs check --supplier ../speechrelay-www`, and adopt a newer supplier commit with `node scripts/vendor-pin.mjs update --supplier ../speechrelay-www`. In the supplier, run `node scripts/vendor-pin.mjs rehash` after changing a file here.
+
+## Conversation audio
+
+`RecordedTranscriptReplay` uses the authored Café example selected in #223.
+Its cue times are in `transcript-cues.json`; they illustrate speech and are not
+measured transcription latency. The marketing and playground variants use three
+and two synthetic voices respectively. Each host that renders the component must
+serve its matching `public/audio/conversation-cafe-{variant}.mp3` from its own
+origin. The marketing asset lives in www and the playground asset in play; the
+other consumers vendor the component but do not render it or load audio.
+
+Authoring uses Kokoro 0.9.4 (Apache-2.0 model), voices af_heart, am_fenrir and
+af_bella. Model revision f3ff3571791e39611d31c381e3a41a3af07b4987. Deterministic
+filtered room noise and synthesized cup rings provide the ambience. Reproduction,
+word timing and mix measurements are in workspace
+`docs/planning/2026-09-23/cafe-final/`; the model and engine are not runtime assets.
