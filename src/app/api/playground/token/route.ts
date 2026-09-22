@@ -9,7 +9,7 @@ import {
   projects,
   users,
 } from "@/db/schema";
-import { describeError } from "@/lib/errors";
+import { classifyFailure } from "@/lib/errors";
 import { corsHeaders, error } from "@/lib/http";
 import {
   digest,
@@ -124,6 +124,7 @@ export async function POST(request: Request) {
     salt,
     digest: digest(salt, issued.secret),
   };
+  let stage: "transaction" | "key_store" | "grant_activation" = "transaction";
   try {
     const outcome = await db.transaction(async (tx): Promise<GrantOutcome> => {
       await tx
@@ -279,18 +280,23 @@ export async function POST(request: Request) {
     }
     // A projection failure leaves this committed grant pending and charged
     // until it expires, rather than handing out unaccounted usable audio.
+    stage = "key_store";
     await (await getKeyStore()).put(record);
+    stage = "grant_activation";
     await db
       .update(playgroundGrants)
       .set({ state: "active" })
       .where(eq(playgroundGrants.keyId, issued.keyId));
   } catch (error) {
     // #198: this catch was bare, so a live outage produced a 500 whose log line
-    // said nothing at all and could not be diagnosed from outside. Only the key
-    // store and the grant update run inside it, so naming the failure is enough
-    // to tell those two apart. describeError strips credential shapes; the
-    // plaintext token is never in scope here and must never be logged.
-    console.error("playground_token_projection_failed", describeError(error));
+    // said nothing at all and could not be diagnosed from outside. The stage
+    // says which step failed. #221: only a fixed class is logged, never the
+    // error's text, because a key-store SDK error can carry the record it was
+    // sent and a SQL error the values it was bound to.
+    console.error("playground_token_projection_failed", {
+      stage,
+      ...classifyFailure(error),
+    });
     return Response.json(
       { error: { code: "projection_failed", message: "Unable to issue key" } },
       { status: 500, headers: cors },

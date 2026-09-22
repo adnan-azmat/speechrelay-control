@@ -56,3 +56,6 @@ It rewrites the file every time the dev server starts (`node_modules/next/dist/s
 
 **Vitest cannot import `next-auth` unless it is inlined.**
 `next-auth` imports `next/server` without an extension, which Node's ESM resolver rejects; `vitest.config.ts` inlines it (`server.deps.inline`). Build the Auth.js config lazily (the sign-in and sign-out actions `import()` it) so rendering a page does not open the database client.
+
+**`describeError` is not safe where an error may carry a key record or bound values.**
+2026-09-23 (#221): an Azure Table 400 echoes the entity it was sent, so the token route logged salt, digest, project and label through `describeError`, whose patterns only remove credential shapes. Where the failing call handled a record, log `classifyFailure` (a fixed class and a checked status) and the step, never the message. Key issuance logs nothing on failure; if it gains a log line, use the same helper.

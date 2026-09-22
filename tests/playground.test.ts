@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
+import { createRequire } from "node:module";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +18,9 @@ import {
 import { freshDb } from "./helpers/db";
 import { getPlaygroundConfig } from "@/lib/playground";
 import * as keyStore from "@/lib/keystore";
+import { TableKeyStore } from "@/lib/keystore/table-store";
+import * as ledger from "@/lib/playground-ledger";
+import { TableClient } from "@azure/data-tables";
 
 afterEach(() => {
   delete process.env.KEYSTORE_FILE_PATH;
@@ -302,5 +306,167 @@ describe("playground token route", () => {
       "content-type",
     );
     expect(response!.headers.get("vary")).toBe("Origin");
+  });
+});
+
+// The SDK's own header type, reached through TableClient because its package
+// is only a transitive dependency here.
+type HttpHeaders = Awaited<
+  ReturnType<
+    NonNullable<
+      NonNullable<ConstructorParameters<typeof TableClient>[2]>["httpClient"]
+    >["sendRequest"]
+  >
+>["headers"];
+
+describe("projection failure diagnostics (#221)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Fixed stand-ins for what an SDK, driver or wrapper error can carry. The
+  // token matches the credential redactor; every other value does not.
+  const SENTINELS = {
+    token: `srk_${"q".repeat(16)}_${"r".repeat(32)}`,
+    secret: "sentinelstandalonesecretvalue7f3",
+    salt: "5e".repeat(16),
+    digest: "d1".repeat(32),
+    email: "sentinel.person@example.test",
+    project: "sentinel-project-0b1c",
+    provider: "sentinel-provider-account-44",
+    label: "sentinel-key-label",
+  };
+  const payload = JSON.stringify(SENTINELS);
+
+  // An installed Azure Table client whose transport answers the put with a
+  // 400 that echoes the payload, as the service does for a bad entity. The
+  // ledger's earlier list() is answered empty so the put is what fails.
+  function rejectingTableStore() {
+    const tables = createRequire(import.meta.url).resolve("@azure/data-tables");
+    const { createHttpHeaders } = createRequire(tables)(
+      "@azure/core-rest-pipeline",
+    ) as { createHttpHeaders(raw: Record<string, string>): HttpHeaders };
+    const client = new TableClient("https://offline.invalid", "keys", {
+      httpClient: {
+        async sendRequest(request) {
+          return {
+            request,
+            status: 400,
+            headers: createHttpHeaders({ "content-type": "application/json" }),
+            bodyAsText: JSON.stringify({
+              "odata.error": {
+                code: "InvalidInput",
+                message: { lang: "en-US", value: payload },
+              },
+            }),
+          };
+        },
+      },
+    });
+    const store = new TableKeyStore(client);
+    store.list = async () => [];
+    return store;
+  }
+
+  function failingStore(failure: () => unknown) {
+    return {
+      list: async () => [],
+      put: async () => {
+        throw failure();
+      },
+      revoke: async () => {},
+    } as Awaited<ReturnType<typeof keyStore.getKeyStore>>;
+  }
+
+  const cases = [
+    {
+      name: "an Azure SDK error echoing the entity",
+      arrange: () =>
+        vi
+          .spyOn(keyStore, "getKeyStore")
+          .mockResolvedValue(rejectingTableStore()),
+      logged: { stage: "key_store", class: "rejected", status: 400 },
+    },
+    {
+      name: "a plain object carrying request and response payloads",
+      arrange: () =>
+        vi.spyOn(keyStore, "getKeyStore").mockResolvedValue(
+          failingStore(() => ({
+            message: payload,
+            request: { body: payload },
+            response: { bodyAsText: payload },
+          })),
+        ),
+      logged: { stage: "key_store", class: "unknown" },
+    },
+    {
+      name: "a nested cause chain around a network code",
+      arrange: () =>
+        vi.spyOn(keyStore, "getKeyStore").mockResolvedValue(
+          failingStore(
+            () =>
+              new Error(payload, {
+                cause: new Error(payload, {
+                  cause: { code: "ECONNRESET", entity: SENTINELS },
+                }),
+              }),
+          ),
+        ),
+      logged: { stage: "key_store", class: "network" },
+    },
+    {
+      name: "a wrapped SQL error with bound values",
+      arrange: () =>
+        vi.spyOn(ledger, "reconcileLedger").mockRejectedValue(
+          new Error(`Failed query: select 1\nparams: ${payload}`, {
+            cause: Object.assign(new Error(payload), {
+              code: "40001",
+              detail: payload,
+            }),
+          }),
+        ),
+      logged: { stage: "transaction", class: "database_conflict" },
+    },
+  ];
+
+  it.each(cases)("logs only a fixed class for $name", async (testCase) => {
+    const db = await seed();
+    await enableStore();
+    const original = keyStore.generateToken;
+    let issued: ReturnType<typeof original> | undefined;
+    vi.spyOn(keyStore, "generateToken").mockImplementation(() => {
+      issued = original();
+      return issued;
+    });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    testCase.arrange();
+
+    const response = await POST(request());
+    expect(response!.status).toBe(500);
+    const body = await response!.text();
+    expect(JSON.parse(body)).toEqual({
+      error: { code: "projection_failed", message: "Unable to issue key" },
+    });
+    expect(logged.mock.calls).toEqual([
+      ["playground_token_projection_failed", testCase.logged],
+    ]);
+
+    // Names, not values, so a failing assertion never prints a sentinel.
+    const row = (await db.select().from(apiKeys))[0];
+    expect(issued).toBeDefined();
+    // The SQL case fails inside the transaction, so no key row survives.
+    if (testCase.logged.stage === "key_store") expect(row).toBeDefined();
+    const secrets: Record<string, string | undefined> = {
+      ...SENTINELS,
+      issuedToken: issued?.token,
+      issuedSecret: issued?.secret,
+      storedSalt: row?.salt,
+      storedDigest: row?.digest,
+    };
+    const output = JSON.stringify(logged.mock.calls) + body;
+    const leaked = Object.entries(secrets)
+      .filter(([, value]) => value && output.includes(value))
+      .map(([name]) => name);
+    expect(leaked).toEqual([]);
   });
 });
