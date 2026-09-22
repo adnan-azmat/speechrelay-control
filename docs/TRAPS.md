@@ -15,7 +15,10 @@ Put client request and guard logic in a plain module (`src/app/dashboard/request
 2026-09-22 (#155): `db:generate` emitted `ADD COLUMN "name" text NOT NULL`, which fails on a table that already has rows. The migration adds it with `DEFAULT ''`, drops the default in the same file, and the snapshot records the final not-null column; the PGlite replay proves the SQL and the snapshot agree about what the code expects.
 
 **A push deploys to Vercel without migrating production Neon.**
-Production last applied `0006`; `0007`–`0012` are manual and need authorization. Never run `pnpm db:migrate` against production.
+Every production migration needs its own owner authorization; never run `pnpm db:migrate` against production unasked. Apply an authorized migration before pushing the code whose journal includes it: `/api/health` answers 503 whenever the database is behind the journal, and `ahead` is the safe order (#215, `0015`, 2026-09-23).
+
+**The storage SDK treats an empty continuation marker as "no more pages".**
+2026-09-23 (#215): `listBlobsByHierarchy(...).byPage({ continuationToken: "" })` makes no request and ends at once, so a stored empty marker would read as a finished scan. `checkPageRequest` refuses `""`, and a supplied marker that yields no page is an error, not EOF.
 
 **History visibility and the retention sweep must share one expression.**
 `sessions.ts` `visiblePredicate` and `retention-sweep.ts` `selectExpiredSessions`: `least(stored_retention, coalesce(current_setting, default))`, `0` as its own clause, clock passed as a JS `Date`, never `now()`.
