@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
 import { pageTitle } from "@/lib/page-title";
-import { listOrganizations } from "@/lib/dashboard/data";
+import { ensureOrganizations } from "@/lib/dashboard/data";
 import { listUsageKeys } from "@/lib/dashboard/usage";
+import { AccountNotReady } from "../account-not-ready";
 import { ScopeSwitcher } from "../scope-switcher";
 import styles from "../dashboard.module.css";
 import { UsageTable } from "../usage-table";
@@ -18,10 +19,10 @@ export default async function UsagePage({
   const user = await getSessionUserFromCookies();
   if (!user) redirect("/");
   const params = await searchParams;
-  const organizations = await listOrganizations(user);
+  const organizations = await ensureOrganizations(user);
   const organization =
     organizations.find((org) => org.id === params.org) ?? organizations[0];
-  if (!organization) throw new Error("Authenticated user has no organization");
+  if (!organization) return <AccountNotReady missing="organization" />;
   let usage: Awaited<ReturnType<typeof listUsageKeys>> | null;
   try {
     usage = await listUsageKeys(user, organization.id);

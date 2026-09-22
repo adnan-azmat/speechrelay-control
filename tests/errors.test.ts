@@ -53,4 +53,16 @@ describe("describeError (#198)", () => {
       "ECONNREFUSED 10.0.0.1:443",
     );
   });
+
+  it("drops the bound values Drizzle appends to a failed query", () => {
+    // What DrizzleQueryError's message looks like when provisioning fails: the
+    // bound values include the slug built from the email local part.
+    const wrapped = new Error(
+      'Failed query: insert into "organizations" ("name", "slug") values ($1, $2)\nparams: Personal,alice.example',
+    );
+    const safe = describeError(wrapped).message;
+    expect(safe).toContain("Failed query");
+    expect(safe).not.toContain("alice.example");
+    expect(safe).not.toContain("params:");
+  });
 });

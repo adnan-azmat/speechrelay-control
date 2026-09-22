@@ -1,6 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { contentStorageIsLive } from "@/lib/content-blob";
+import { provisionUser } from "@/lib/auth/provision";
+import { describeError } from "@/lib/errors";
 import { apiKeys, memberships, organizations, projects } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
 import type { HistoryResult, SessionDetailView } from "@/lib/dashboard/types";
@@ -20,6 +22,23 @@ export async function listOrganizations(user: SessionUser) {
     .from(organizations)
     .innerJoin(memberships, eq(memberships.organizationId, organizations.id))
     .where(eq(memberships.userId, user.id));
+}
+
+/**
+ * The caller's organizations, with one provisioning retry when there are none.
+ * Provisioning runs in Auth.js's createUser event, so a failed or interrupted
+ * setup is first visible on an authenticated page (#138). A failure is logged,
+ * not thrown, so the caller can render a recoverable state.
+ */
+export async function ensureOrganizations(user: SessionUser) {
+  const organizations = await listOrganizations(user);
+  if (organizations.length > 0) return organizations;
+  try {
+    await provisionUser(user);
+  } catch (error) {
+    console.error("account_provisioning_retry_failed", describeError(error));
+  }
+  return listOrganizations(user);
 }
 
 export async function listProjects(user: SessionUser, orgId: string) {

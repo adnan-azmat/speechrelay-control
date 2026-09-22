@@ -1,18 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import chrome from "@/design/site-chrome.module.css";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
 import { apiAccessForPlan } from "@/lib/api-access";
 import { pageTitle } from "@/lib/page-title";
 import {
+  ensureOrganizations,
   listKeys,
-  listOrganizations,
   listProjects,
 } from "@/lib/dashboard/data";
+import { AccountNotReady } from "./account-not-ready";
 import styles from "./dashboard.module.css";
 import { KeysPanel } from "./keys-panel";
 import { KeyTable } from "./key-table";
+import { NextStep } from "./next-step";
 import { ScopeSwitcher } from "./scope-switcher";
 import { ScrollRegion } from "./scroll-region";
 
@@ -29,31 +30,28 @@ export default async function DashboardPage({
   if (!user) redirect("/");
   const [params, organizations] = await Promise.all([
     searchParams,
-    listOrganizations(user),
+    ensureOrganizations(user),
   ]);
   const organization =
     organizations.find((org) => org.id === params.org) ?? organizations[0];
-  if (!organization) throw new Error("Authenticated user has no organization");
+  if (!organization) return <AccountNotReady missing="organization" />;
   const projects = await listProjects(user, organization.id);
   const project =
     projects.find((item) => item.id === params.project) ?? projects[0];
-  if (!project) throw new Error("Authenticated user has no project");
+  if (!project) return <AccountNotReady missing="project" />;
   const keys = await listKeys(user, project.id);
-  if (!keys) throw new Error("Project membership could not be verified");
+  if (!keys) return <AccountNotReady missing="keys" />;
   const orgQuery = `org=${encodeURIComponent(organization.id)}`;
+  const apiAccess = apiAccessForPlan(organization.plan_code);
 
   return (
     <>
       <div className={styles.intro}>
         <h1>{TITLE}</h1>
-        {process.env.PLAYGROUND_ORIGIN ? (
-          <p>
-            Your account also unlocks the free playground.{" "}
-            <a className={chrome.button} href={process.env.PLAYGROUND_ORIGIN}>
-              Open the playground
-            </a>
-          </p>
-        ) : null}
+        <NextStep
+          playgroundOrigin={process.env.PLAYGROUND_ORIGIN ?? null}
+          apiAccess={apiAccess}
+        />
       </div>
       <nav aria-label="Organization and project" className={styles.scopes}>
         <ScopeSwitcher
@@ -90,11 +88,7 @@ export default async function DashboardPage({
         ) : (
           <p>No keys in this project yet.</p>
         )}
-        <KeysPanel
-          projectId={project.id}
-          keys={keys}
-          apiAccess={apiAccessForPlan(organization.plan_code)}
-        />
+        <KeysPanel projectId={project.id} keys={keys} apiAccess={apiAccess} />
       </section>
     </>
   );

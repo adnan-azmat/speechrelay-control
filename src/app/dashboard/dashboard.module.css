@@ -132,11 +132,8 @@
   font-size: var(--text-2xl);
 }
 
-.intro p {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: center;
+.intro p,
+.nextStep {
   margin: 0;
   color: var(--color-muted);
 }

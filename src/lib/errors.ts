@@ -30,12 +30,28 @@ export function redact(text: string): string {
   );
 }
 
+/**
+ * Drizzle appends the bound values to a failed query's message —
+ * `Failed query: insert …\nparams: Personal,alice.example` — and those values
+ * can carry an email, a slug or an internal id. They are dropped before the
+ * message is logged, because a log line is not a place for a person's data.
+ */
+function withoutBoundValues(message: string): string {
+  return message.replace(/\nparams:[\s\S]*$/i, "");
+}
+
 export function describeError(error: unknown): {
   name: string;
   message: string;
 } {
   if (error instanceof Error) {
-    return { name: error.name, message: redact(error.message) };
+    return {
+      name: error.name,
+      message: redact(withoutBoundValues(error.message)),
+    };
   }
-  return { name: typeof error, message: redact(String(error)) };
+  return {
+    name: typeof error,
+    message: redact(withoutBoundValues(String(error))),
+  };
 }
