@@ -14,6 +14,7 @@ import {
   loadErasureStatus,
   saveRetention,
   singleFlight,
+  type SyncProgress,
 } from "@/app/dashboard/requests";
 import { AccountDeletionPanel } from "@/app/dashboard/settings/account-deletion-panel";
 import { ApiAccessNotice } from "@/app/dashboard/api-access-notice";
@@ -41,35 +42,57 @@ describe("dashboard API access gate (#190)", () => {
 
 describe("dashboard requests", () => {
   it("never reports an unchecked store as confirmed empty history", async () => {
-    expect(
-      await loadHistory(null, respond(200, { sessions: [], sync: "failed" })),
-    ).toEqual({
-      ok: true,
-      sessions: [],
-      sync: "failed",
-      nextCursor: null,
-    });
-    expect(
-      await loadHistory(null, respond(200, { sessions: [], sync: "complete" })),
-    ).toEqual({
-      ok: true,
-      sessions: [],
-      sync: "complete",
-      nextCursor: null,
-    });
-    expect(
-      await loadHistory(
-        null,
-        respond(200, { sessions: [], sync: "unconfigured" }),
-      ),
-    ).toEqual({
-      ok: true,
-      sessions: [],
-      sync: "unconfigured",
-      nextCursor: null,
-    });
+    for (const sync of ["failed", "complete", "unconfigured"]) {
+      expect(
+        await loadHistory(null, respond(200, { sessions: [], sync })),
+      ).toEqual({
+        ok: true,
+        sessions: [],
+        sync,
+        syncProgress: null,
+        nextCursor: null,
+      });
+    }
     expect(await loadHistory(null, offline())).toEqual({ ok: false });
     expect(await loadHistory(null, respond(500))).toEqual({ ok: false });
+    expect(await loadHistory(null, respond(401))).toEqual({
+      ok: false,
+      authenticationRequired: true,
+    });
+  });
+
+  it("reads sync_progress exactly and treats anything else as unconfirmed (#215)", async () => {
+    const progress = async (value: unknown) => {
+      const result = await loadHistory(
+        null,
+        respond(200, { sessions: [], sync: "failed", sync_progress: value }),
+      );
+      return result.ok ? result.syncProgress : "not ok";
+    };
+    const partial = {
+      status: "partial",
+      inserted: 3,
+      reason: "budget",
+      retryAfterSeconds: 1,
+    };
+    expect(await progress(partial)).toEqual(partial);
+    expect(await progress({ status: "complete", inserted: 0 })).toEqual({
+      status: "complete",
+      inserted: 0,
+    });
+    for (const unreadable of [
+      undefined,
+      "complete",
+      { status: "complete" },
+      { status: "complete", inserted: -1 },
+      { status: "unconfigured", inserted: 2 },
+      { ...partial, reason: "later" },
+      { ...partial, retryAfterSeconds: 0 },
+      { ...partial, retryAfterSeconds: 3601 },
+      { status: "done", inserted: 0 },
+    ]) {
+      expect(await progress(unreadable)).toBeNull();
+    }
   });
 
   it("carries the opaque cursor forward instead of restarting the list", async () => {
@@ -82,10 +105,7 @@ describe("dashboard requests", () => {
       ok: true,
       nextCursor: "next-page",
     });
-    expect(fetchImpl).toHaveBeenCalledWith(
-      "/api/sessions?cursor=first-page",
-      undefined,
-    );
+    expect(fetchImpl).toHaveBeenCalledWith("/api/sessions?cursor=first-page");
   });
 
   it("sends one delete for a double click and reports a rejected fetch as a failure", async () => {
@@ -287,28 +307,92 @@ describe("history panel", () => {
     expect(live).not.toContain("Playground sessions are not saved today");
   });
 
-  it("renders the server-provided first page without a hydration load", () => {
-    const html = renderToStaticMarkup(
+  const row = {
+    session_id: "session-a",
+    mode: "mt_asr",
+    started_at: "2026-09-19T00:00:00.000Z",
+    audio_seconds: 12,
+    retention_seconds: 2592000 as const,
+  };
+  const render = (
+    sessions: (typeof row)[],
+    sync: "complete" | "unconfigured" | "failed",
+    syncProgress: SyncProgress | null,
+  ) =>
+    renderToStaticMarkup(
       <HistoryPanel
         storageLive
         initialHistory={{
           ok: true,
-          sync: "complete",
+          sessions,
+          sync,
+          syncProgress,
           nextCursor: null,
-          sessions: [
-            {
-              session_id: "session-a",
-              mode: "mt_asr",
-              started_at: "2026-09-19T00:00:00.000Z",
-              audio_seconds: 12,
-              retention_seconds: 2592000,
-            },
-          ],
         }}
       />,
     );
+
+  it("renders the server-provided first page without a hydration load", () => {
+    const html = render([row], "complete", { status: "complete", inserted: 0 });
     expect(html).toContain("12 seconds");
     expect(html).not.toContain("Loading session history");
+    expect(html).not.toContain("No sessions stored yet");
+  });
+
+  it("confirms an empty history only from a complete check (#215)", () => {
+    expect(
+      render([], "complete", { status: "complete", inserted: 0 }),
+    ).toContain("No sessions stored yet.");
+    // A producer that sends only the legacy field stops at a cap and still
+    // says "complete", so it cannot confirm emptiness.
+    const legacy = render([], "complete", null);
+    expect(legacy).not.toContain("No sessions stored yet");
+    expect(legacy).toContain(
+      "Session history is still being checked. Check again to look for more sessions.",
+    );
+  });
+
+  it("explains a partial check above the rows it keeps (#215)", () => {
+    const partial = (reason: "budget" | "busy" | "retry") =>
+      ({
+        status: "partial",
+        inserted: 1,
+        reason,
+        retryAfterSeconds: 60,
+      }) as const;
+    const withRows = render([row], "failed", partial("busy"));
+    expect(withRows).toContain(
+      "Showing sessions found so far. Check again to look for more.",
+    );
+    expect(withRows.indexOf("found so far")).toBeLessThan(
+      withRows.indexOf("Check again</button>"),
+    );
+    expect(withRows.indexOf("Check again</button>")).toBeLessThan(
+      withRows.indexOf("12 seconds"),
+    );
+    expect(render([], "failed", partial("retry"))).toContain(
+      "Some sessions could not be checked. Try again later.",
+    );
+    const failed = render([row], "failed", { status: "failed", inserted: 1 });
+    expect(failed).toContain("Stored sessions could not be checked just now");
+    expect(failed).toContain("12 seconds");
+    expect(failed).toContain("Check again</button>");
+  });
+
+  it("offers no check while storage is not live", () => {
+    const html = renderToStaticMarkup(
+      <HistoryPanel
+        initialHistory={{
+          ok: true,
+          sessions: [],
+          sync: "unconfigured",
+          syncProgress: { status: "unconfigured", inserted: 0 },
+          nextCursor: null,
+        }}
+      />,
+    );
+    expect(html).toContain("Playground sessions are not saved today");
+    expect(html).not.toContain("Check again");
     expect(html).not.toContain("No sessions stored yet");
   });
 });

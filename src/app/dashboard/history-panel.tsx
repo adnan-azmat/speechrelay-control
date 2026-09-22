@@ -10,12 +10,44 @@ import {
   deleteStoredSession,
   loadHistory,
   loadTranscript,
+  sessionsSignIn,
   singleFlight,
   type HistoryResult,
   type HistorySession,
+  type SyncProgress,
 } from "./requests";
 
 type SyncStatus = "complete" | "unconfigured" | "failed";
+
+/**
+ * What the list can honestly say about stored sessions it has not shown. Only
+ * a `complete` progress confirms a full check; a producer that sends only the
+ * legacy `sync` field, or a progress this client cannot read, is unconfirmed.
+ */
+function syncNotice(
+  sync: SyncStatus,
+  progress: SyncProgress | null,
+  hasRows: boolean,
+): { text: string | null; confirmedEmpty: boolean } {
+  if (progress?.status === "complete")
+    return { text: null, confirmedEmpty: !hasRows };
+  if (progress?.status === "partial" && progress.reason === "retry")
+    return {
+      text: "Some sessions could not be checked. Try again later.",
+      confirmedEmpty: false,
+    };
+  if (progress?.status === "partial" || (!progress && sync === "complete"))
+    return {
+      text: hasRows
+        ? "Showing sessions found so far. Check again to look for more."
+        : "Session history is still being checked. Check again to look for more sessions.",
+      confirmedEmpty: false,
+    };
+  return {
+    text: "Stored sessions could not be checked just now, so recent sessions may be missing from this list.",
+    confirmedEmpty: false,
+  };
+}
 
 function localDateTime(value: string | Date) {
   const date = new Date(value);
@@ -53,6 +85,9 @@ export function HistoryPanel({
     initial?.sessions ?? null,
   );
   const [sync, setSync] = useState<SyncStatus>(initial?.sync ?? "unconfigured");
+  const [syncProgress, setSyncProgress] = useState<SyncProgress | null>(
+    initial?.syncProgress ?? null,
+  );
   const [nextCursor, setNextCursor] = useState<string | null>(
     initial?.nextCursor ?? null,
   );
@@ -61,6 +96,8 @@ export function HistoryPanel({
   const [loadFailed, setLoadFailed] = useState(
     initialHistory !== undefined && !initialHistory.ok,
   );
+  const [authenticationRequired, setAuthenticationRequired] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
@@ -68,18 +105,24 @@ export function HistoryPanel({
   const run = useRef(singleFlight()).current;
   const mounted = useRef(true);
 
+  const apply = useCallback((result: HistoryResult) => {
+    // A failed reload keeps the list already on screen usable.
+    setLoadFailed(!result.ok);
+    setAuthenticationRequired(!result.ok && !!result.authenticationRequired);
+    if (result.ok) {
+      setSessions(result.sessions);
+      setSync(result.sync);
+      setSyncProgress(result.syncProgress);
+      setNextCursor(result.nextCursor);
+    }
+  }, []);
+
   const load = useCallback(async () => {
     const result = await run("history", () => loadHistory());
     if (!mounted.current || result === undefined) return;
     setLoading(false);
-    // A failed reload keeps the list already on screen usable.
-    setLoadFailed(!result.ok);
-    if (result.ok) {
-      setSessions(result.sessions);
-      setSync(result.sync);
-      setNextCursor(result.nextCursor);
-    }
-  }, [run]);
+    apply(result);
+  }, [run, apply]);
 
   useEffect(() => {
     mounted.current = true;
@@ -89,9 +132,21 @@ export function HistoryPanel({
     };
   }, [initialHistory, load]);
 
-  function refresh() {
-    setLoading(true);
-    return load();
+  // One explicit request per press, never a timer: the server bounds each
+  // check, and a partial result asks the person to check again.
+  async function checkAgain() {
+    setChecking(true);
+    setNotice("Checking for sessions…");
+    const result = await run("history", () => loadHistory());
+    // Undefined means a check is already running; that one finishes the state.
+    if (result === undefined || !mounted.current) return;
+    setChecking(false);
+    apply(result);
+    setNotice(
+      result.ok
+        ? "Session history checked."
+        : "Could not check session history.",
+    );
   }
 
   async function loadMore() {
@@ -107,10 +162,12 @@ export function HistoryPanel({
     // so the same page can be requested again.
     if (!result.ok) {
       setLoadFailed(true);
+      setAuthenticationRequired(!!result.authenticationRequired);
       return;
     }
     setSessions((current) => [...(current ?? []), ...result.sessions]);
     setSync(result.sync);
+    setSyncProgress(result.syncProgress);
     setNextCursor(result.nextCursor);
   }
 
@@ -168,10 +225,14 @@ export function HistoryPanel({
     );
   }
 
-  const emptyConfirmed =
-    storageLive && sync === "complete" && sessions?.length === 0;
+  const hasRows = (sessions?.length ?? 0) > 0;
   const storageUnavailable = !storageLive;
-  const syncUnavailable = storageLive && !loadFailed && sync !== "complete";
+  const { text: syncText, confirmedEmpty } = syncNotice(
+    sync,
+    syncProgress,
+    hasRows,
+  );
+  const showSync = storageLive && !loading && !loadFailed;
   return (
     <section aria-labelledby="session-history-heading">
       <h2 id="session-history-heading">Session history</h2>
@@ -179,7 +240,12 @@ export function HistoryPanel({
         {loading ? "Loading session history…" : notice}
       </p>
       {failure ? <p role="alert">{failure}</p> : null}
-      {loadFailed ? (
+      {authenticationRequired ? (
+        <p role="alert">
+          Your sign-in has expired. Sign in again to check session history.{" "}
+          <a href={sessionsSignIn}>Sign in to continue</a>
+        </p>
+      ) : loadFailed ? (
         <p role="alert">
           {sessions
             ? "Could not refresh session history. Showing the last loaded list."
@@ -202,18 +268,24 @@ export function HistoryPanel({
           </p>
         </>
       ) : null}
-      {!loading && syncUnavailable ? (
+      {showSync && syncText ? <p>{syncText}</p> : null}
+      {showSync && confirmedEmpty ? <p>No sessions stored yet.</p> : null}
+      {/* Stays mounted while its request runs so keyboard focus is kept;
+          aria-disabled rather than disabled, which would drop focus. */}
+      {!loading && (storageLive || loadFailed) ? (
         <p>
-          Stored sessions could not be checked just now, so recent sessions may
-          be missing from this list.
+          <button
+            type="button"
+            aria-disabled={checking || loadingMore}
+            onClick={() => {
+              // A page being appended would land on the replaced first page.
+              if (!checking && !loadingMore) void checkAgain();
+            }}
+          >
+            {checking ? "Checking…" : "Check again"}
+          </button>
         </p>
       ) : null}
-      {!loading && (loadFailed || syncUnavailable) ? (
-        <button type="button" onClick={() => void refresh()}>
-          Retry loading history
-        </button>
-      ) : null}
-      {emptyConfirmed ? <p>No sessions stored yet.</p> : null}
       {sessions && sessions.length > 0 ? (
         <ScrollRegion className={styles.tableScroll} label="Session history">
           <table>
@@ -290,7 +362,7 @@ export function HistoryPanel({
       {!loading && nextCursor !== null ? (
         <button
           type="button"
-          disabled={loadingMore}
+          disabled={loadingMore || checking}
           onClick={() => void loadMore()}
         >
           {loadingMore ? "Loading older sessions…" : "Load older sessions"}

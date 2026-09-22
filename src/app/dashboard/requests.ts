@@ -1,37 +1,43 @@
 import { isRetentionChoice, type RetentionSeconds } from "@/lib/retention";
-import type { RetentionSettings } from "@/lib/dashboard/types";
-import type { HistoryResult, HistorySession } from "@/lib/dashboard/types";
+import type {
+  HistoryResult,
+  HistorySession,
+  RetentionSettings,
+  SyncProgress,
+} from "@/lib/dashboard/types";
 
-export type { HistoryResult, HistorySession } from "@/lib/dashboard/types";
+export type {
+  HistoryResult,
+  HistorySession,
+  SyncProgress,
+} from "@/lib/dashboard/types";
 
 type Fetch = typeof fetch;
 
-async function json(
-  fetchImpl: Fetch,
-  url: string,
-  init?: RequestInit,
-): Promise<unknown> {
-  try {
-    const response = await fetchImpl(url, init);
-    return response.ok ? await response.json() : null;
-  } catch {
-    return null;
-  }
-}
-
 const sessionUrl = (sessionId: string) =>
   `/api/sessions/${encodeURIComponent(sessionId)}`;
+
+export const sessionsSignIn = `/signin?${new URLSearchParams({ callbackUrl: "/dashboard/sessions" })}`;
 
 export async function loadHistory(
   cursor: string | null = null,
   fetchImpl: Fetch = fetch,
 ): Promise<HistoryResult> {
   const query = cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
-  const body = (await json(fetchImpl, `/api/sessions${query}`)) as {
+  let body: {
     sessions?: HistorySession[];
     sync?: string;
+    sync_progress?: unknown;
     next_cursor?: string | null;
   } | null;
+  try {
+    const response = await fetchImpl(`/api/sessions${query}`);
+    if (response.status === 401)
+      return { ok: false, authenticationRequired: true };
+    body = response.ok ? await response.json() : null;
+  } catch {
+    return { ok: false };
+  }
   if (!body || !Array.isArray(body.sessions)) return { ok: false };
   const sync = body.sync;
   if (sync !== "complete" && sync !== "unconfigured" && sync !== "failed") {
@@ -41,8 +47,43 @@ export async function loadHistory(
     ok: true,
     sessions: body.sessions,
     sync,
+    syncProgress: parseSyncProgress(body.sync_progress),
     nextCursor: body.next_cursor ?? null,
   };
+}
+
+// Anything but an exact, well-formed value is treated as absent, which the
+// panel shows as an unconfirmed check rather than as an error or as complete.
+function parseSyncProgress(value: unknown): SyncProgress | null {
+  const progress = record(value);
+  const inserted = progress.inserted;
+  if (
+    typeof inserted !== "number" ||
+    !Number.isInteger(inserted) ||
+    inserted < 0
+  )
+    return null;
+  switch (progress.status) {
+    case "unconfigured":
+      return inserted === 0 ? { status: "unconfigured", inserted: 0 } : null;
+    case "failed":
+    case "complete":
+      return { status: progress.status, inserted };
+    case "partial": {
+      const { reason, retryAfterSeconds } = progress;
+      if (
+        (reason !== "budget" && reason !== "busy" && reason !== "retry") ||
+        typeof retryAfterSeconds !== "number" ||
+        !Number.isInteger(retryAfterSeconds) ||
+        retryAfterSeconds < 1 ||
+        retryAfterSeconds > 3600
+      )
+        return null;
+      return { status: "partial", inserted, reason, retryAfterSeconds };
+    }
+    default:
+      return null;
+  }
 }
 
 export async function deleteStoredSession(

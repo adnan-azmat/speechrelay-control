@@ -142,7 +142,13 @@ async function sessionSource(
 /** Load the first Sessions page without making the client wait for hydration. */
 export async function initialHistory(userId: string): Promise<HistoryResult> {
   if (!contentStorageIsLive()) {
-    return { ok: true, sessions: [], sync: "unconfigured", nextCursor: null };
+    return {
+      ok: true,
+      sessions: [],
+      sync: "unconfigured",
+      syncProgress: { status: "unconfigured", inserted: 0 },
+      nextCursor: null,
+    };
   }
   try {
     const sync = await syncSessionsForUser(userId);
@@ -157,6 +163,9 @@ export async function initialHistory(userId: string): Promise<HistoryResult> {
         retention_seconds: session.retention_seconds as RetentionSeconds,
       })),
       sync: sync.status,
+      // Today's producer stops at a cap and still says "complete", so its
+      // result cannot confirm a full check (#215).
+      syncProgress: null,
       nextCursor: page.nextCursor,
     };
   } catch {

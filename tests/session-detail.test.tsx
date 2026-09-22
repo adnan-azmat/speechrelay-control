@@ -95,6 +95,7 @@ describe("session detail page", () => {
     const history: HistoryResult = {
       ok: true,
       sync: "complete",
+      syncProgress: { status: "complete", inserted: 0 },
       nextCursor: null,
       sessions: [
         {
