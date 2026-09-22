@@ -65,7 +65,7 @@ adapter needs paged inventory with bounded entries/bytes/time and a continuation
 contract; #212 proposes Blob scanning and supplies no approved key-table schema
 or implementation. Do not widen or edit the vendored worker verifier.
 
-## Failure matrix
+## Original failure matrix (historical; updated by follow-through below)
 
 The standalone `/tmp/speechrelay-astra-20260922/repro-213.test.ts` imports actual
 handlers, PGlite migration helper and FileKeyStore. It substitutes store failure
@@ -92,7 +92,7 @@ This proves the listed fixture behaviours, not the proposed repair design.
 | Lost response, revoke SQL failure, true concurrent DB sessions      | **Unexecuted**                                                             | Keep outcome unknown; deterministic future fault seams required              |
 | Inventory missing/partial page, malformed record, unavailable store | **Unexecuted**                                                             | Unknown, no permission reconstruction or successful completion               |
 
-Minimal remaining test seams: proxy the driver's COMMIT operation to reject
+At the original review, remaining test seams were: proxy the driver's COMMIT operation to reject
 before commit and separately commit then lose acknowledgement; proxy SQL failure
 after successful revocation and lost HTTP delivery; use deterministic barriers
 around marker commit, publication, revoke and deletion finalization. PGlite's
@@ -280,3 +280,123 @@ unknown commit acknowledgement, lost response, monotonic usage and old/new
 consumer combinations. This lane supplies a proposal and local evidence, not
 independent approval. Unexecuted matrix entries and unproved atomic create /
 tombstone semantics block implementation acceptance. No visual change is made.
+
+## Follow-through review — 2026-09-22
+
+Rechecked control `bc3d92f`, current #213/#217/#218 comments and owned-path
+history. Durable workspace evidence now lives in
+`docs/planning/2026-09-22/follow-through/`. From control, run:
+
+```sh
+pnpm exec vitest run --config ../docs/planning/2026-09-22/follow-through/vitest-213.config.mts
+```
+
+Sixteen actual-handler tests passed in 24.20 seconds after adding assertions
+that generated tokens/secrets are absent from fixture records and captured logs. Four new cases intercept
+PGlite's actual simple-query COMMIT protocol message: either execute ROLLBACK
+instead and reject, or execute COMMIT then discard its acknowledgement. This is
+an offline driver-boundary fault, not a network disconnect or independent
+PostgreSQL connection test. API returns 500 without a token in both cases;
+the projection remains live, with SQL ownership only after lost acknowledgement.
+Playground never publishes after either initial-commit fault; lost acknowledgement
+leaves its reservation committed. Additional cases prove SQL failure after
+successful revoke is repaired by retry, and discarding a successful response
+does not undo ownership or projection. Response discard does not establish what
+bytes a real client received.
+
+### Concrete adapter contract
+
+Installed `@azure/data-tables` 13.3.2 `TableClient.createEntity` calls
+`insertEntity`, not upsert. Azure's [Insert Entity contract](https://learn.microsoft.com/en-us/rest/api/storageservices/insert-entity)
+and [TableClient API](https://learn.microsoft.com/en-us/javascript/api/%40azure/data-tables/tableclient)
+support create-only publication at the existing apikey partition/key address.
+The future application adapter exposes createOnce with created, conflict or
+unknown outcomes. An existing entity is always conflict, even if identical.
+SDK retry after a lost acknowledgement can turn success into conflict; never
+interpret conflict as permission to return plaintext or retry Replace.
+Ambiguous attempts transition to revocation.
+
+**Partial tombstones are incompatible with the worker parser.** Current Table
+revoke can create only an address and revoked_at, but worker `_decode` requires
+key_id, label, created_at, salt and digest. `tombstone-213.py` imports the
+unmodified vendored verifier and demonstrates KeyError. A complete inert record
+denies verification, remains listable, and survives worker consumption rewrite
+with revocation intact. The script uses Python 3.10+, temporary files and fixed
+non-secret fixture values; no inference model is loaded.
+
+Specify absent-key revocation as create inert record, then Merge revocation on
+conflict, never full-record upsert. The inert record has key_id, empty label,
+created_at and revoked_at in contract timestamp format, null last_used_at,
+quota 0, consumed 0, expiry at the revocation timestamp, empty scopes, null
+project_id and fixed zero salt/digest of their normal lengths. These are inert
+parser fields, not recovered credentials. Existing records receive only the
+revoked_at Merge; preserve consumption, quota, expiry, attribution, verifier
+material and unknown fields. A failed/ambiguous Merge remains revoke_pending.
+Partial/malformed legacy records require explicit bounded repair, not a claim
+that they are compatible.
+
+Creation first means revoke's insert conflicts and its Merge denies the record.
+Revocation first means create conflicts with the inert record. Worker consumption
+Merge changes consumption only; it cannot remove revoked_at. This is a source
+and protocol analysis, not a real Azure concurrency measurement. File support
+needs the same complete tombstone and a shared serialization boundary. The JS
+instance-local mutex is unsafe with multiple instances/processes or concurrent
+Python flock writers; restrict it to one application instance in offline tests
+until a common lock exists. Do not claim production file-backend fencing.
+
+### Terminal metadata and deletion
+
+Keep owner linkage while necessary for content cleanup, allowance settlement and
+projection revocation. At finalization, erase user/org/project links, request
+fingerprint and scoped idempotency hash from terminal projection operations;
+terminal operation rows may be removed if the external key tombstone is the
+durable fence. Never delete unresolved operations or their cleanup mappings.
+Minimal tombstones contain random key ids and inert parser fields, without
+account/provider identity or labels. Existing projected verifier material and
+attribution cannot be compacted until admitted-session accounting no longer
+needs them. Such compaction needs a separate conditional-update design; the
+initial implementation must not reset late consumption with replacement.
+
+No finite tombstone TTL follows from playground expiry: paused publication can
+resume later and API keys have no default expiry. Retain fences until old
+writers are provably drained and ids cannot be reused. Any changed retention
+policy still needs existing legal review; this discovery publishes no retention
+promise. Anti-abuse ledger and content-before-grant ordering remain unchanged.
+
+### Separate security/data-integrity review disposition
+
+The review traced prepare, unknown commit, publication, revoke, deletion and
+late consumption using the repository reviewer checklists. Precommitted ownership
+is necessary; unconditional replay and partial tombstones are rejected. No
+production handler, schema, entitlement, route or verifier changed. No secret
+recovery or exploit is claimed.
+
+Acceptance is partial: write/commit/revoke/response boundaries now have offline
+outcomes and specified unknown states. Adapter interfaces are concrete, but
+application implementation and independent-connection scheduling are unproved.
+Inventory partial-page/malformed/unavailable-store cases remain unexecuted.
+#217 stays blocked pending deterministic adapter interleavings and two-client
+PostgreSQL scheduling evidence; #218 also needs bounded key inventory (the Blob
+proposal does not provide it). The next discovery step includes actual-adapter and actual-handler scheduling
+tests and no-secret assertions across every diagnostic boundary. No owner answer is
+needed for this engineering investigation; no live store, deletion, migration
+or activation is authorized here.
+
+Additional follow-through evidence: `adapter-213.cjs` checks six orderings in a
+protocol model (absent/existing record, create interleaved with revoke insert and
+Merge), preserving revocation, consumption and an unknown field. This is not an
+application-adapter test. `locking-213.cjs` uses two independent connections to a
+disposable local PostgreSQL, plus a read-only observer, and confirms real lock
+blocking and marker visibility after commit. It also proves a missing-user lock
+returns zero rows. The server used a private Unix socket, no TCP listener, and
+was stopped and removed afterward. This standalone discovery check is separate
+from the deterministic PGlite fast tier. Actual handler scheduling remains a
+required follow-up; these primitive checks do not claim it.
+
+The deferred projected-record cleanup must itself remain a durable cleanup
+intent with only the key id, required accounting watermark/state and next retry.
+Do not delete its terminal SQL operation until this replacement intent is
+committed. Strip personal owner linkage only after content cleanup and settlement
+no longer need it. This is not an erasure-complete state while linked projected
+metadata remains. An exact quiescence/compaction contract is still a design gate;
+a wall-clock guess or token expiry is insufficient for admitted sessions.
