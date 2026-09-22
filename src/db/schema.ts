@@ -3,8 +3,10 @@ import {
   boolean,
   check,
   doublePrecision,
+  foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -394,3 +396,141 @@ export const contentSweepState = pgTable("content_sweep_state", {
     .notNull()
     .defaultNow(),
 });
+
+/**
+ * Where a bounded history or retention scan of one owner/tier directory left
+ * off (#212, #215). The continuation token is Azure's opaque marker for the
+ * next page not yet fetched; `page_entries` is the fetched page being worked
+ * through and `page_index` the first entry without a durable decision, so a
+ * crash or a spent budget resumes the exact entry instead of re-listing. The
+ * two purposes share the table but never a cursor. Owner ids are polymorphic
+ * (a playground key id or an API project id), so there is deliberately no
+ * foreign key: authorization is rechecked from the source tables on every
+ * claim and commit, never read from here. The SQL is the reviewed design in
+ * `docs/designs/history-continuation.md`; change it only through that review.
+ */
+export const contentScanProgress = pgTable(
+  "content_scan_progress",
+  {
+    purpose: text("purpose").notNull(),
+    storageIdentity: text("storage_identity").notNull(),
+    ownerKind: text("owner_kind").notNull(),
+    ownerId: text("owner_id").notNull(),
+    tier: text("tier").notNull(),
+    generation: bigint("generation", { mode: "number" }).notNull().default(0),
+    continuationToken: text("continuation_token"),
+    restartRequired: boolean("restart_required").notNull().default(false),
+    pageEntries: jsonb("page_entries"),
+    pageNextToken: text("page_next_token"),
+    pageIndex: integer("page_index").notNull().default(0),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    nextScanAt: timestamp("next_scan_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastServedAt: timestamp("last_served_at", { withTimezone: true }),
+    leaseId: uuid("lease_id"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    primaryKey({
+      name: "content_scan_progress_pk",
+      columns: [t.purpose, t.storageIdentity, t.ownerKind, t.ownerId, t.tier],
+    }),
+    check(
+      "content_scan_progress_purpose",
+      sql`${t.purpose} IN ('history', 'retention')`,
+    ),
+    check(
+      "content_scan_progress_storage_identity",
+      sql`${t.storageIdentity} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
+      "content_scan_progress_owner_kind",
+      sql`${t.ownerKind} IN ('playground', 'api')`,
+    ),
+    check("content_scan_progress_tier", sql`${t.tier} IN ('7d', '30d', '90d')`),
+    check("content_scan_progress_generation", sql`${t.generation} >= 0`),
+    check("content_scan_progress_page_index", sql`${t.pageIndex} >= 0`),
+    check(
+      "content_scan_progress_lease",
+      sql`(${t.leaseId} IS NULL) = (${t.leaseUntil} IS NULL)`,
+    ),
+    check(
+      "content_scan_progress_page",
+      sql`(${t.pageEntries} IS NULL AND ${t.pageIndex} = 0 AND ${t.pageNextToken} IS NULL)
+        OR (${t.pageEntries} IS NOT NULL AND jsonb_typeof(${t.pageEntries}) = 'array'
+          AND jsonb_array_length(${t.pageEntries}) <= 25
+          AND ${t.pageIndex} <= jsonb_array_length(${t.pageEntries}))`,
+    ),
+    index("content_scan_schedule").on(
+      t.purpose,
+      t.storageIdentity,
+      t.lastServedAt,
+    ),
+  ],
+);
+
+/**
+ * A directory a scan could not yet decide (missing, malformed, oversized,
+ * mismatched or transiently unreadable). The row exists before the page index
+ * moves past the entry, so no directory is skipped, and a bad directory cannot
+ * pin the page. Only a bounded reason code is stored, never an exception.
+ */
+export const contentScanRetry = pgTable(
+  "content_scan_retry",
+  {
+    purpose: text("purpose").notNull(),
+    storageIdentity: text("storage_identity").notNull(),
+    ownerKind: text("owner_kind").notNull(),
+    ownerId: text("owner_id").notNull(),
+    tier: text("tier").notNull(),
+    blobPrefix: text("blob_prefix").notNull(),
+    sessionId: text("session_id"),
+    reason: text("reason").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", {
+      withTimezone: true,
+    }).notNull(),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull(),
+    lastSeenGeneration: bigint("last_seen_generation", {
+      mode: "number",
+    }).notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: "content_scan_retry_pk",
+      columns: [
+        t.purpose,
+        t.storageIdentity,
+        t.ownerKind,
+        t.ownerId,
+        t.tier,
+        t.blobPrefix,
+      ],
+    }),
+    foreignKey({
+      name: "content_scan_retry_progress_fk",
+      columns: [t.purpose, t.storageIdentity, t.ownerKind, t.ownerId, t.tier],
+      foreignColumns: [
+        contentScanProgress.purpose,
+        contentScanProgress.storageIdentity,
+        contentScanProgress.ownerKind,
+        contentScanProgress.ownerId,
+        contentScanProgress.tier,
+      ],
+    }).onDelete("cascade"),
+    check(
+      "content_scan_retry_reason",
+      sql`${t.reason} IN ('missing', 'malformed', 'oversized', 'transient', 'owner_mismatch')`,
+    ),
+    check("content_scan_retry_attempts", sql`${t.attempts} >= 0`),
+    index("content_scan_retry_due").on(
+      t.purpose,
+      t.storageIdentity,
+      t.nextAttemptAt,
+    ),
+  ],
+);
