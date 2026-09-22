@@ -132,7 +132,7 @@ export function SiteHeader({
   account?: ReactNode;
 }) {
   return (
-    <header className={styles.header}>
+    <header className={styles.header} data-site-chrome="header">
       <a className={styles.skip} href="#main">
         Skip to main content
       </a>
@@ -168,7 +168,7 @@ export function SiteFooter({
   current?: SiteId;
 }) {
   return (
-    <footer className={styles.footer}>
+    <footer className={styles.footer} data-site-chrome="footer">
       <div className={styles.footerInner}>
         {current ? <SiteNav current={current} label="Surfaces" /> : null}
         {legalLinks ? (

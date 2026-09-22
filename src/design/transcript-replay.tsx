@@ -1,71 +1,86 @@
-import type { CSSProperties } from "react";
 import styles from "./transcript-replay.module.css";
 
-export type TranscriptReplayTurn = {
-  speaker: string;
-  words: readonly string[];
-  speakerTone: "one" | "two";
+const SPEAKERS = { mara: "Mara", jon: "Jon", noor: "Noor" } as const;
+
+type Turn = {
+  id: string;
+  speaker: keyof typeof SPEAKERS;
+  text: string;
+  overlapGroup?: string;
 };
 
-// This is one deliberately short, fictional exchange. It is shared with the
-// playground so the two surfaces demonstrate the same kind of output without
-// pretending that a visitor's microphone is already connected.
-export const RECORDED_TRANSCRIPT: readonly TranscriptReplayTurn[] = [
+export const CONVERSATION_TRANSCRIPT: readonly Turn[] = [
   {
-    speaker: "Mara",
-    speakerTone: "one",
-    words: ["The", "room", "is", "ready", "when", "you", "are."],
+    id: "question",
+    speaker: "mara",
+    text: "Can we move the interview to Thursday?",
   },
+  { id: "room", speaker: "jon", text: "Thursday works. I can book the room." },
+  { id: "lunch", speaker: "mara", text: "After lunch?", overlapGroup: "time" },
+  { id: "time", speaker: "jon", text: "Around two?", overlapGroup: "time" },
   {
-    speaker: "Jon",
-    speakerTone: "two",
-    words: ["Good.", "Let’s", "begin", "with", "the", "opening", "question."],
+    id: "invite",
+    speaker: "noor",
+    text: "Two works for me. I’ll send the invite.",
   },
+  { id: "goodbye", speaker: "jon", text: "Great, see you then." },
 ];
+
+function Utterance({ turn }: { turn: Turn }) {
+  return (
+    <div
+      className={styles.turn}
+      data-speaker={turn.speaker}
+      data-turn={turn.id}
+    >
+      <span className={styles.speaker}>{SPEAKERS[turn.speaker]}</span>
+      <p className={styles.text}>{turn.text}</p>
+    </div>
+  );
+}
 
 export function RecordedTranscriptReplay({
   className,
+  variant = "marketing",
 }: {
   className?: string;
+  variant?: "marketing" | "playground";
 }) {
+  const turns = CONVERSATION_TRANSCRIPT.map(
+    (turn): Turn =>
+      variant === "playground" && turn.id === "invite"
+        ? { ...turn, speaker: "mara", text: "Two works. I’ll send the invite." }
+        : turn,
+  );
   return (
     <figure className={[styles.replay, className].filter(Boolean).join(" ")}>
-      <figcaption className={styles.caption}>Recorded example</figcaption>
-      <div className={styles.stage} aria-hidden="true">
-        {RECORDED_TRANSCRIPT.map((turn, turnIndex) => (
-          <div
-            className={`${styles.turn} ${
-              turn.speakerTone === "two" ? styles.turnSpeakerTwo : ""
-            }`}
-            key={turn.speaker}
-          >
-            <span className={styles.speaker}>{turn.speaker}</span>
-            <p className={styles.text}>
-              {turn.words.map((word, wordIndex) => (
-                <span key={word}>
-                  <span
-                    className={styles.word}
-                    style={
-                      {
-                        animationDelay: `${turnIndex * 1.4 + wordIndex * 0.18}s`,
-                      } as CSSProperties
-                    }
-                  >
-                    {word}
-                  </span>{" "}
-                </span>
-              ))}
-            </p>
-          </div>
-        ))}
+      <figcaption className={styles.caption}>
+        Conversation transcript
+      </figcaption>
+      <div className={styles.stage}>
+        {turns.map((turn, index) => {
+          if (!turn.overlapGroup)
+            return <Utterance key={turn.id} turn={turn} />;
+          if (turns[index - 1]?.overlapGroup === turn.overlapGroup) return null;
+          return (
+            <div className={styles.overlap} key={turn.overlapGroup}>
+              <p className={styles.overlapLabel}>Speaking at the same time</p>
+              <div className={styles.overlapTurns}>
+                {turns
+                  .filter((other) => other.overlapGroup === turn.overlapGroup)
+                  .map((other) => (
+                    <Utterance key={other.id} turn={other} />
+                  ))}
+              </div>
+            </div>
+          );
+        })}
       </div>
-      <div className={styles.srOnly}>
-        {RECORDED_TRANSCRIPT.map((turn) => (
-          <p key={turn.speaker}>
-            {turn.speaker}: {turn.words.join(" ")}
-          </p>
-        ))}
-      </div>
+      <p className={styles.note}>
+        {variant === "marketing"
+          ? "Illustrative conversation. The free playground supports two speakers."
+          : "Illustrative conversation."}
+      </p>
     </figure>
   );
 }

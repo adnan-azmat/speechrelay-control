@@ -159,8 +159,7 @@ button:disabled,
     background: #fff;
     color: #000;
   }
-  header,
-  footer {
+  [data-site-chrome] {
     display: none;
   }
   main {
