@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { KeyInventory, type DashboardKey } from "@/app/dashboard/key-inventory";
 import { RetentionPanel } from "@/app/dashboard/retention-panel";
 import { UsageTable, summarizeQuota } from "@/app/dashboard/usage-table";
@@ -299,7 +299,9 @@ describe("dashboard retention panel", () => {
     // The asymmetry is a promise to the user and must not depend on a request
     // succeeding: someone lowering their setting is entitled to know it applies
     // to what is already stored.
-    const html = renderToStaticMarkup(<RetentionPanel projects={[]} />);
+    const html = renderToStaticMarkup(
+      <RetentionPanel storageLive={true} projects={[]} />,
+    );
     expect(html).toContain(
       "Lowering this applies to sessions already stored and raising it does not.",
     );
@@ -309,6 +311,7 @@ describe("dashboard retention panel", () => {
   it("renders server-provided retention settings without a loading state", () => {
     const html = renderToStaticMarkup(
       <RetentionPanel
+        storageLive={true}
         projects={[{ id: "project-id", name: "Project" }]}
         initialSettings={{
           playground_retention_seconds: 2592000,
@@ -320,4 +323,64 @@ describe("dashboard retention panel", () => {
     expect(html).toContain("7 days");
     expect(html).not.toContain("Loading retention settings");
   });
+});
+
+vi.mock("@/db/client", () => ({ getDb: () => ({}) }));
+vi.mock("@/lib/auth/session", () => ({
+  getSessionUserFromCookies: async () => ({ id: "user", name: "Reader" }),
+}));
+vi.mock("@/lib/dashboard/data", () => ({
+  listOrganizations: async () => [{ id: "org", name: "Personal" }],
+  listProjects: async () => [{ id: "project", name: "Default" }],
+}));
+vi.mock("@/lib/playground-ledger", () => ({
+  resolvePlaygroundAccount: async () => ({ provider: "github" }),
+}));
+vi.mock("@/lib/settings", () => ({
+  getRetentionSettings: async () => ({
+    playground_retention_seconds: 2592000,
+    projects: [{ project_id: "project", retention_seconds: 0 }],
+  }),
+}));
+vi.mock("@/lib/content-blob", () => ({ contentStorageIsLive: vi.fn() }));
+
+describe("settings storage availability (#207)", () => {
+  it.each([false, true])(
+    "renders preferences and cleanup with storageLive=%s",
+    async (storageLive) => {
+      const { contentStorageIsLive } = await import("@/lib/content-blob");
+      vi.mocked(contentStorageIsLive).mockReset().mockReturnValue(storageLive);
+      const { default: SettingsPage } = await import(
+        "@/app/dashboard/settings/page"
+      );
+      const html = renderToStaticMarkup(await SettingsPage());
+      expect(contentStorageIsLive).toHaveBeenCalledTimes(1);
+      expect(html).toContain("Personal, Default");
+      expect(html.match(/<select/g)).toHaveLength(2);
+      for (const choice of ["Off", "7 days", "30 days", "90 days"])
+        expect(html.split(`>${choice}</option>`)).toHaveLength(3);
+      expect(html).toContain(
+        '<option value="2592000" selected="">30 days</option>',
+      );
+      expect(html).toContain('<option value="0" selected="">Off</option>');
+      expect(html).toContain(
+        "Lowering this applies to sessions already stored and raising it does not.",
+      );
+      expect(html).toContain(">Erase playground history</button>");
+      expect(html).toContain(">Delete account</button>");
+      expect(html).toContain(">Sign out</button>");
+      expect(html.indexOf('id="account-heading"')).toBeLessThan(
+        html.indexOf('id="organizations-heading"'),
+      );
+      for (const copy of [
+        "Session storage is not available yet. Changing this preference does not start storing recordings.",
+        "Choose how long to keep sessions when storage becomes available.",
+        "API retention preference: Personal, Default",
+        "Existing saved data can still be erased",
+        "Physical deletion may remain pending.",
+      ]) {
+        expect(html.includes(copy)).toBe(!storageLive);
+      }
+    },
+  );
 });

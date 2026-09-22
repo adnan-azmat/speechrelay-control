@@ -4,6 +4,7 @@ import { getDb } from "@/db/client";
 import { accountLabel } from "@/lib/auth/providers";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
 import { listOrganizations, listProjects } from "@/lib/dashboard/data";
+import { contentStorageIsLive } from "@/lib/content-blob";
 import { pageTitle } from "@/lib/page-title";
 import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
 import { getRetentionSettings } from "@/lib/settings";
@@ -20,6 +21,7 @@ export const metadata: Metadata = { title: pageTitle(TITLE) };
 export default async function SettingsPage() {
   const user = await getSessionUserFromCookies();
   if (!user) redirect("/");
+  const storageLive = contentStorageIsLive();
   const [account, organizations, initialSettings] = await Promise.all([
     resolvePlaygroundAccount(getDb(), user.id),
     listOrganizations(user),
@@ -69,10 +71,14 @@ export default async function SettingsPage() {
         </ul>
       </section>
       <div className={styles.region}>
-        <RetentionPanel projects={projects} initialSettings={initialSettings} />
+        <RetentionPanel
+          storageLive={storageLive}
+          projects={projects}
+          initialSettings={initialSettings}
+        />
       </div>
       <div className={styles.region}>
-        <ErasurePanel />
+        <ErasurePanel storageLive={storageLive} />
       </div>
       <div className={styles.region}>
         <AccountDeletionPanel />

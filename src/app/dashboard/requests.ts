@@ -1,11 +1,8 @@
-import type { RetentionSeconds } from "@/lib/retention";
+import { isRetentionChoice, type RetentionSeconds } from "@/lib/retention";
+import type { RetentionSettings } from "@/lib/dashboard/types";
 import type { HistoryResult, HistorySession } from "@/lib/dashboard/types";
 
 export type { HistoryResult, HistorySession } from "@/lib/dashboard/types";
-
-// Dashboard requests never throw: a rejected fetch (offline, aborted) and an
-// error status are the same failure to the user, and an unhandled rejection
-// would leave a button stuck mid-action.
 
 type Fetch = typeof fetch;
 
@@ -72,67 +69,192 @@ export async function loadTranscript(
   }
 }
 
-export async function erasePlaygroundHistory(
+export type MutationResult<T> =
+  | { kind: "success"; value: T }
+  | { kind: "authentication-required" }
+  | { kind: "rejected"; code: string; status: number }
+  | {
+      kind: "uncertain";
+      reason: "timeout" | "network" | "server" | "invalid-response";
+    };
+
+export const settingsSignIn = `/signin?${new URLSearchParams({ callbackUrl: "/dashboard/settings" })}`;
+export const uncertainRequest =
+  "We could not confirm whether this request completed. Check the current state before trying again.";
+
+const record = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : {};
+
+// The deadline includes body consumption, even if a fetch implementation ignores abort.
+async function boundedRequest<T>(
+  url: string,
+  init: RequestInit,
+  parse: (body: unknown, status: number) => T | undefined,
+  fetchImpl: Fetch,
+  signal?: AbortSignal,
+  account = false,
+): Promise<MutationResult<T>> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  let cancel!: () => void;
+  const stopped = new Promise<MutationResult<T>>((resolve) => {
+    cancel = () => {
+      controller.abort();
+      resolve({ kind: "uncertain", reason: "network" });
+    };
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve({ kind: "uncertain", reason: "timeout" });
+    }, 10_000);
+  });
+  signal?.addEventListener("abort", cancel, { once: true });
+  if (signal?.aborted) cancel();
+  const request = async (): Promise<MutationResult<T>> => {
+    try {
+      if (controller.signal.aborted)
+        return { kind: "uncertain", reason: "network" };
+      const response = await fetchImpl(url, {
+        ...init,
+        signal: controller.signal,
+      });
+      if (response.status === 401) return { kind: "authentication-required" };
+      if (response.status >= 500)
+        return { kind: "uncertain", reason: "server" };
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        if (response.status === 400 || response.status === 403) {
+          return {
+            kind: "rejected",
+            code: "request_rejected",
+            status: response.status,
+          };
+        }
+        return { kind: "uncertain", reason: "invalid-response" };
+      }
+      const code = record(record(body).error).code;
+      if (response.status === 400 || response.status === 403) {
+        return {
+          kind: "rejected",
+          code:
+            typeof code === "string" &&
+            ["bad_request", "forbidden", "invalid_origin"].includes(code)
+              ? code
+              : "request_rejected",
+          status: response.status,
+        };
+      }
+      if (
+        response.ok ||
+        (account && response.status === 409 && code === "organization_members")
+      ) {
+        const value = parse(body, response.status);
+        if (value !== undefined) return { kind: "success", value };
+      }
+      return { kind: "uncertain", reason: "invalid-response" };
+    } catch {
+      return { kind: "uncertain", reason: "network" };
+    }
+  };
+  try {
+    return await Promise.race([stopped, request()]);
+  } finally {
+    clearTimeout(timer!);
+    signal?.removeEventListener("abort", cancel);
+    controller.abort();
+  }
+}
+
+const erasureStatus = (body: unknown) => {
+  const status = record(body).status;
+  return status === "pending" || status === "complete" ? status : undefined;
+};
+
+export function erasePlaygroundHistory(
   fetchImpl: Fetch = fetch,
-): Promise<"pending" | "complete" | null> {
-  const body = (await json(fetchImpl, "/api/account/content-erasure", {
-    method: "POST",
-  })) as { status?: string } | null;
-  return body?.status === "pending" || body?.status === "complete"
-    ? body.status
-    : null;
+  signal?: AbortSignal,
+) {
+  return boundedRequest(
+    "/api/account/content-erasure",
+    { method: "POST" },
+    erasureStatus,
+    fetchImpl,
+    signal,
+  );
+}
+
+export function loadErasureStatus(
+  fetchImpl: Fetch = fetch,
+  signal?: AbortSignal,
+) {
+  return boundedRequest(
+    "/api/account/content-erasure",
+    { cache: "no-store" },
+    erasureStatus,
+    fetchImpl,
+    signal,
+  );
 }
 
 export type AccountDeletionResponse =
   | { status: "deleted"; redirect_to: string }
   | { status: "pending"; message: string }
-  | { status: "blocked"; message: string }
-  | null;
+  | { status: "blocked"; message: string };
 
-export async function deleteAccount(
+export function deleteAccount(
   confirmation: string,
   fetchImpl: Fetch = fetch,
-): Promise<AccountDeletionResponse> {
-  try {
-    const response = await fetchImpl("/api/account/deletion", {
+  signal?: AbortSignal,
+) {
+  return boundedRequest<AccountDeletionResponse>(
+    "/api/account/deletion",
+    {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ confirmation }),
-    });
-    const body = (await response.json()) as {
-      status?: string;
-      redirect_to?: string;
-      message?: string;
-      error?: { code?: string; message?: string };
-    };
-    if (response.ok && body.status === "deleted" && body.redirect_to) {
-      return { status: "deleted", redirect_to: body.redirect_to };
-    }
-    if (response.status === 202 && body.status === "pending") {
-      return {
-        status: "pending",
-        message: body.message ?? "Deletion is queued.",
-      };
-    }
-    if (
-      response.status === 409 &&
-      body.error?.code === "organization_members"
-    ) {
-      return {
-        status: "blocked",
-        message:
-          body.error.message ??
-          "Account deletion is blocked by an organization with other members.",
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
+    },
+    (body, status) => {
+      const value = record(body);
+      if (
+        status === 409 &&
+        record(value.error).code === "organization_members"
+      ) {
+        return {
+          status: "blocked",
+          message:
+            "You own an organization with other members; account deletion would strand their content.",
+        };
+      }
+      if (
+        status === 200 &&
+        value.status === "deleted" &&
+        value.redirect_to === "/signin?deleted=1"
+      ) {
+        return { status: "deleted", redirect_to: value.redirect_to };
+      }
+      if (
+        status === 202 &&
+        value.status === "pending" &&
+        typeof value.message === "string"
+      ) {
+        return {
+          status: "pending",
+          message:
+            "Deletion is queued until the stored content can be removed. You can retry from settings.",
+        };
+      }
+      return undefined;
+    },
+    fetchImpl,
+    signal,
+    true,
+  );
 }
 
-/** Saves a retention choice and returns the value the server persisted. */
-export async function saveRetention(
+export function saveRetention(
   setting:
     | { surface: "playground"; retention_seconds: RetentionSeconds }
     | {
@@ -141,13 +263,56 @@ export async function saveRetention(
         retention_seconds: RetentionSeconds;
       },
   fetchImpl: Fetch = fetch,
-): Promise<RetentionSeconds | null> {
-  const body = (await json(fetchImpl, "/api/settings/retention", {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(setting),
-  })) as { retention_seconds?: RetentionSeconds } | null;
-  return body?.retention_seconds ?? null;
+  signal?: AbortSignal,
+) {
+  return boundedRequest(
+    "/api/settings/retention",
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(setting),
+    },
+    (body) => {
+      const value = record(body).retention_seconds;
+      return isRetentionChoice(value) ? value : undefined;
+    },
+    fetchImpl,
+    signal,
+  );
+}
+
+export function loadRetention(fetchImpl: Fetch = fetch, signal?: AbortSignal) {
+  return boundedRequest<RetentionSettings>(
+    "/api/settings/retention",
+    { cache: "no-store" },
+    (body) => {
+      const value = record(body);
+      if (
+        !isRetentionChoice(value.playground_retention_seconds) ||
+        !Array.isArray(value.projects)
+      )
+        return undefined;
+      const projects: RetentionSettings["projects"] = [];
+      for (const item of value.projects) {
+        const project = record(item);
+        if (
+          typeof project.project_id !== "string" ||
+          !isRetentionChoice(project.retention_seconds)
+        )
+          return undefined;
+        projects.push({
+          project_id: project.project_id,
+          retention_seconds: project.retention_seconds,
+        });
+      }
+      return {
+        playground_retention_seconds: value.playground_retention_seconds,
+        projects,
+      };
+    },
+    fetchImpl,
+    signal,
+  );
 }
 
 /**

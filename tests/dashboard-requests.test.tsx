@@ -10,6 +10,8 @@ import {
   deleteStoredSession,
   erasePlaygroundHistory,
   loadHistory,
+  loadRetention,
+  loadErasureStatus,
   saveRetention,
   singleFlight,
 } from "@/app/dashboard/requests";
@@ -123,23 +125,32 @@ describe("dashboard requests", () => {
     }
   });
 
-  it("returns the persisted retention value, or null when the save fails", async () => {
+  it("returns validated retention values and distinguishes uncertain outcomes", async () => {
     const setting = {
       surface: "playground",
       retention_seconds: 2592000,
     } as const;
     expect(
       await saveRetention(setting, respond(200, { retention_seconds: 604800 })),
-    ).toBe(604800);
-    expect(await saveRetention(setting, respond(404))).toBeNull();
-    expect(await saveRetention(setting, offline())).toBeNull();
+    ).toEqual({ kind: "success", value: 604800 });
+    expect(await saveRetention(setting, respond(404))).toEqual({
+      kind: "uncertain",
+      reason: "invalid-response",
+    });
+    expect(await saveRetention(setting, offline())).toEqual({
+      kind: "uncertain",
+      reason: "network",
+    });
   });
 
-  it("reports erasure as pending or complete, and a failure as null", async () => {
+  it("reports erasure as pending or complete, and a lost response as uncertain", async () => {
     expect(
       await erasePlaygroundHistory(respond(202, { status: "pending" })),
-    ).toBe("pending");
-    expect(await erasePlaygroundHistory(offline())).toBeNull();
+    ).toEqual({ kind: "success", value: "pending" });
+    expect(await erasePlaygroundHistory(offline())).toEqual({
+      kind: "uncertain",
+      reason: "network",
+    });
   });
 
   it("parses account deletion outcomes without treating a refusal as success", async () => {
@@ -148,8 +159,8 @@ describe("dashboard requests", () => {
       redirect_to: "/signin?deleted=1",
     });
     expect(await deleteAccount("DELETE", deleted)).toEqual({
-      status: "deleted",
-      redirect_to: "/signin?deleted=1",
+      kind: "success",
+      value: { status: "deleted", redirect_to: "/signin?deleted=1" },
     });
     const blocked = respond(409, {
       error: {
@@ -158,9 +169,103 @@ describe("dashboard requests", () => {
       },
     });
     expect(await deleteAccount("DELETE", blocked)).toMatchObject({
-      status: "blocked",
+      kind: "success",
+      value: { status: "blocked" },
     });
-    expect(await deleteAccount("wrong", respond(400))).toBeNull();
+    expect(await deleteAccount("wrong", respond(400))).toEqual({
+      kind: "rejected",
+      code: "request_rejected",
+      status: 400,
+    });
+  });
+});
+
+describe("bounded settings requests (#206)", () => {
+  it("distinguishes authentication, pre-write rejection, server failure and invalid success", async () => {
+    for (const request of [
+      erasePlaygroundHistory,
+      loadErasureStatus,
+      loadRetention,
+    ]) {
+      expect(await request(respond(401))).toEqual({
+        kind: "authentication-required",
+      });
+      expect(
+        await request(
+          respond(403, {
+            error: { code: "untrusted", message: "Do not render" },
+          }),
+        ),
+      ).toEqual({ kind: "rejected", code: "request_rejected", status: 403 });
+      expect(await request(respond(500))).toEqual({
+        kind: "uncertain",
+        reason: "server",
+      });
+      expect(await request(respond(200, {}))).toEqual({
+        kind: "uncertain",
+        reason: "invalid-response",
+      });
+      expect(
+        await request(vi.fn(async () => new Response(null, { status: 204 }))),
+      ).toEqual({ kind: "uncertain", reason: "invalid-response" });
+    }
+    expect(
+      await deleteAccount("DELETE", respond(409, { error: { code: "other" } })),
+    ).toEqual({ kind: "uncertain", reason: "invalid-response" });
+    expect(
+      await deleteAccount(
+        "DELETE",
+        respond(200, { status: "deleted", redirect_to: "https://example.com" }),
+      ),
+    ).toEqual({ kind: "uncertain", reason: "invalid-response" });
+    expect(
+      await loadRetention(
+        respond(200, {
+          playground_retention_seconds: 0,
+          projects: [{ project_id: "a", retention_seconds: 123 }],
+        }),
+      ),
+    ).toEqual({ kind: "uncertain", reason: "invalid-response" });
+  });
+
+  it("bounds both fetch and stalled body reading, then releases timers", async () => {
+    vi.useFakeTimers();
+    try {
+      for (const bodyStalls of [false, true]) {
+        let signal: AbortSignal | undefined;
+        const fetchImpl = vi.fn(async (_url, init) => {
+          signal = init?.signal;
+          if (!bodyStalls) return await new Promise<Response>(() => {});
+          return {
+            ok: true,
+            status: 200,
+            json: () => new Promise(() => {}),
+          } as Response;
+        }) as typeof fetch;
+        const result = erasePlaygroundHistory(fetchImpl);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(await result).toEqual({ kind: "uncertain", reason: "timeout" });
+        expect(signal?.aborted).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("aborts in-flight work on unmount and does not start work for an aborted owner", async () => {
+    const controller = new AbortController();
+    let signal: AbortSignal | undefined;
+    const fetchImpl = vi.fn(async (_url, init) => {
+      signal = init?.signal;
+      return await new Promise<Response>(() => {});
+    }) as typeof fetch;
+    const result = loadRetention(fetchImpl, controller.signal);
+    controller.abort();
+    expect(await result).toEqual({ kind: "uncertain", reason: "network" });
+    expect(signal?.aborted).toBe(true);
+    await loadRetention(fetchImpl, controller.signal);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -325,7 +430,7 @@ describe("key inventory (#173)", () => {
 
 describe("playground history erasure (#171)", () => {
   it("says what is erased and what is kept before anything is pressed", () => {
-    const html = renderToStaticMarkup(<ErasurePanel />);
+    const html = renderToStaticMarkup(<ErasurePanel storageLive={true} />);
     expect(html).toContain("transcripts and audio");
     expect(html).toContain("API keys belong to your organization");
     expect(html).not.toContain("Yes, erase playground history");

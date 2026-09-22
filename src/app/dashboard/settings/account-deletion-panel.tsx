@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import styles from "../dashboard.module.css";
 import {
   deleteAccount,
   singleFlight,
-  type AccountDeletionResponse,
+  settingsSignIn,
+  uncertainRequest,
 } from "../requests";
 
 const CONFIRMATION = "DELETE";
@@ -15,37 +17,75 @@ export function AccountDeletionPanel() {
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
-  const run = useRef(singleFlight()).current;
+  const [run] = useState(singleFlight);
 
-  async function submit() {
+  const [unknown, setUnknown] = useState(false);
+  const [authentication, setAuthentication] = useState(false);
+  const lifetime = useRef<AbortController | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const confirmationInput = useRef<HTMLInputElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
+  const restore = useRef(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    if (confirming) confirmationInput.current?.focus();
+  }, [confirming]);
+  useEffect(() => {
+    if (!confirming && restore.current) {
+      (failure ? alert.current : trigger.current)?.focus();
+      restore.current = false;
+    }
+  }, [confirming, failure]);
+  function cancel() {
+    restore.current = true;
     setFailure("");
-    setNotice("");
-    setPending(true);
-    const result = await run("account-deletion", () =>
-      deleteAccount(confirmation),
-    );
-    if (result === undefined) return;
-    setPending(false);
-    handleResult(result);
+    setConfirming(false);
+    setConfirmation("");
   }
-
-  function handleResult(result: AccountDeletionResponse) {
-    if (!result) {
-      setFailure(
-        "Account deletion could not be completed. Nothing was changed.",
-      );
-      return;
-    }
-    if (result.status === "deleted") {
-      window.location.assign(result.redirect_to);
-      return;
-    }
-    if (result.status === "blocked") {
-      setFailure(result.message);
-      setConfirming(false);
-      return;
-    }
-    setNotice(result.message);
+  async function submit() {
+    if (confirmation !== CONFIRMATION) return;
+    await run("account-deletion", async () => {
+      const signal = lifetime.current!.signal;
+      setFailure("");
+      setNotice("");
+      setAuthentication(false);
+      setPending(true);
+      try {
+        const result = await deleteAccount(confirmation, fetch, signal);
+        if (signal.aborted) return;
+        if (result.kind !== "success") {
+          setUnknown(result.kind === "uncertain");
+          setAuthentication(result.kind === "authentication-required");
+          setFailure(
+            result.kind === "uncertain"
+              ? uncertainRequest
+              : result.kind === "authentication-required"
+                ? "Sign in to check your account. This does not confirm whether deletion completed."
+                : "Account deletion was rejected. Check your confirmation and permissions before trying again.",
+          );
+          return;
+        }
+        setUnknown(false);
+        if (result.value.status === "deleted") {
+          window.location.assign(result.value.redirect_to);
+        } else if (result.value.status === "blocked") {
+          setFailure(result.value.message);
+        } else {
+          setNotice(result.value.message);
+        }
+      } finally {
+        if (!signal.aborted) {
+          setPending(false);
+          setConfirmation("");
+          restore.current = true;
+          setConfirming(false);
+        }
+      }
+    });
   }
 
   return (
@@ -79,47 +119,68 @@ export function AccountDeletionPanel() {
       <p role="status" aria-live="polite">
         {notice}
       </p>
-      {failure ? <p role="alert">{failure}</p> : null}
-      {confirming ? (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <label htmlFor="delete-account-confirmation">
-            Type DELETE to confirm
-          </label>{" "}
-          <input
-            id="delete-account-confirmation"
-            name="confirmation"
-            value={confirmation}
-            onChange={(event) => setConfirmation(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />{" "}
-          <button
-            type="submit"
-            disabled={pending || confirmation !== CONFIRMATION}
-          >
-            {pending ? "Deleting…" : "Delete account"}
-          </button>{" "}
+      {failure ? (
+        <p ref={alert} role="alert" tabIndex={-1}>
+          {failure}
+        </p>
+      ) : null}
+      <div className={styles.actions}>
+        {authentication ? (
+          <a href={settingsSignIn}>Sign in to continue</a>
+        ) : null}
+        {unknown ? (
           <button
             type="button"
             disabled={pending}
-            onClick={() => {
-              setConfirming(false);
-              setConfirmation("");
+            onClick={() => window.location.reload()}
+          >
+            Reload to check account
+          </button>
+        ) : null}
+        {confirming ? (
+          <form
+            className={styles.actions}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !pending) cancel();
+            }}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
             }}
           >
-            Cancel
+            <label htmlFor="delete-account-confirmation">
+              Type DELETE to confirm
+            </label>{" "}
+            <input
+              ref={confirmationInput}
+              id="delete-account-confirmation"
+              name="confirmation"
+              value={confirmation}
+              onChange={(event) => setConfirmation(event.target.value)}
+              disabled={pending}
+              autoComplete="off"
+              spellCheck={false}
+            />{" "}
+            <button
+              type="submit"
+              disabled={pending || confirmation !== CONFIRMATION}
+            >
+              {pending ? "Deleting…" : "Delete account"}
+            </button>{" "}
+            <button type="button" disabled={pending} onClick={cancel}>
+              Cancel
+            </button>
+          </form>
+        ) : (
+          <button
+            ref={trigger}
+            type="button"
+            onClick={() => setConfirming(true)}
+          >
+            Delete account
           </button>
-        </form>
-      ) : (
-        <button type="button" onClick={() => setConfirming(true)}>
-          Delete account
-        </button>
-      )}
+        )}
+      </div>
     </section>
   );
 }
