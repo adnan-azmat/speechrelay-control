@@ -1,8 +1,8 @@
 # Key projection recovery discovery (#213)
 
-Status: proposed; blocked on independent security/data-integrity review. No
-implementation, migration, API activation or deployment is authorized. Main
-reviews and publishes the bounded drafts. API_ACCESS_PLAN_CODES remains empty;
+Status: discovery reviewed; implementation remains blocked by the concrete gates
+in the final section. No recovery implementation, migration, API activation or
+deployment is authorized. Main publishes the bounded discovery results. API_ACCESS_PLAN_CODES remains empty;
 #93's release bar and the later commercial-readiness milestone are unchanged.
 
 ## Evidence and current behaviour
@@ -363,7 +363,7 @@ writers are provably drained and ids cannot be reused. Any changed retention
 policy still needs existing legal review; this discovery publishes no retention
 promise. Anti-abuse ledger and content-before-grant ordering remain unchanged.
 
-### Separate security/data-integrity review disposition
+### Original security/data-integrity review disposition (superseded below)
 
 The review traced prepare, unknown commit, publication, revoke, deletion and
 late consumption using the repository reviewer checklists. Precommitted ownership
@@ -400,3 +400,119 @@ committed. Strip personal owner linkage only after content cleanup and settlemen
 no longer need it. This is not an erasure-complete state while linked projected
 metadata remains. An exact quiescence/compaction contract is still a design gate;
 a wall-clock guess or token expiry is insufficient for admitted sessions.
+
+## Adapter and actual-handler evidence — 2026-09-22
+
+Rechecked control `a011dd7`, the issue comments and owned-path history. The
+workspace packet `docs/planning/2026-09-22/recovery-print/` contains executable
+checks, not production changes. The earlier failure matrix is historical;
+these results supersede its unexecuted inventory and independent-handler rows.
+
+- `adapter.test.ts`: eleven offline tests use the installed Azure SDK with a
+  scripted HTTP transport. Actual TableKeyStore put retries PUT/Replace;
+  revoke retries PATCH/Merge. A 409 is propagated, as is exhausted 503. SDK
+  create retries POST and can surface 409 after an ambiguous first attempt.
+  The transport supplies service responses; it does not prove an Azure write.
+- Discovery-only create/deny prototypes use that SDK: conflict never means
+  successful publication; absent-key denial creates a complete inert record;
+  conflict uses update/Merge, never Replace. Failed Merge stays unknown.
+  These prototypes are not an implemented application recovery adapter.
+- The actual list rejects when a later page fails rather than returning its
+  prefix. It accepts incomplete records without validation. SDK `byPage` can
+  stop after one requested page and return a continuation. Current application
+  list remains unbounded and does not expose that continuation.
+- `concurrency.test.ts`: three standalone tests run against a disposable local
+  PostgreSQL over a private Unix socket, with real migrations and the actual
+  handlers. The issuer demonstrably waits on another connection's user lock
+  and refuses a committed deletion marker. Separately, actual deletion and
+  finalization complete while publication is paused; resuming publication
+  returns 201 with no SQL owner and an unrevoked file record. Content completion
+  is explicitly a fixture substitution; this is not live content erasure.
+- A real handler failure keeps its generated token/secret out of SQL rows,
+  response status and captured logs. However, an injected SDK-style entity
+  error passes salt/digest and attribution through the current logger. An
+  actual SDK 400 payload independently reproduces this diagnostic gap.
+  `describeError` removes complete tokens and SQL bound-value tails, but is
+  not an entity-payload sanitizer. Recovery must log a fixed allowlisted error
+  class, not exception name/message, raw entities or nested causes.
+
+The earlier sixteen actual-handler fault cases were rerun successfully,
+including rejected/lost COMMIT acknowledgements. No production interface,
+schema, handler, access setting or worker changed. The standalone PostgreSQL
+suite stays outside the deterministic, server-free repository fast tier.
+
+### Bounded inventory contract
+
+Add a control-only page interface accepting an opaque continuation, entry cap,
+byte cap and deadline/cancellation signal, returning validated entries and the
+next continuation only after the entire page is successfully decoded. Bound
+individual entities and pages before retaining them; reject oversize or malformed
+records without dropping the offending entry. Do not advance the durable cursor
+on failure. Retry the same page idempotently; persist a repair disposition before
+advancing past its entry. A repeated continuation, exhausted deadline, invalid
+cursor or failed page is unknown, never a successful end of inventory.
+
+The Table page-size hint alone is not a byte/time bound. Do not describe its
+listing as a consistent snapshot: a concurrent insert can fall behind a cursor.
+Use durable owned-operation intents for deletion completeness; periodic inventory
+is only the legacy anomaly backstop. An empty/missing page cannot prove that an
+owner has no credentials. Unknown ownership and partial legacy tombstones are
+quarantined for reviewed disposition, never adopted or reconstructed. The file
+backend cannot offer bounded streaming inventory through its current whole-file
+JSON reader; keep it finite, single-instance and offline until a separate
+interface is reviewed. No production periodic inventory is approved here.
+
+### Conditional cleanup and honest completion
+
+Separate three facts: access denied, accounting settled, and metadata erased.
+Acknowledged monotonic revocation establishes the first at the store boundary;
+it establishes neither of the others. Token expiry, five seconds of cache age,
+two identical consumption reads and an expired repair lease do not prove that
+an admitted session or a paused writer cannot write again. There is no current
+control-plane interface returning an authoritative admitted-session drain.
+
+Persist a `projection_cleanup` obligation before deleting any projection
+operation. Its key id, nondecreasing accounting watermark, generation, retry
+state and quiescence proof reference survive owner-row deletion without cascade.
+Keep the minimum restricted attribution needed to settle the existing ledger
+until settlement and content cleanup finish; do not call that metadata erased.
+A transaction must commit the replacement obligation before removing the source
+operation. An unknown commit requires rereading that obligation, never dropping
+both copies. No plaintext, verifier payload or raw error is retained there.
+
+Compaction is permitted only after an independently verifiable drain/fence covers
+all admitted sessions, old publishers and accounting retries for that key, and
+final usage has been durably reconciled. That proof is currently unavailable
+through the application interface. Therefore automated terminal compaction and
+erasure completion remain blocked; keep cleanup pending instead of choosing a
+wall-clock timeout. An operator-assisted stop/drain procedure would need its own
+reviewed scope and existing cloud authorization, not a side effect of this task.
+
+Once such proof exists, read the revoked entity plus its ETag, settle the maximum
+observed usage durably, then conditionally replace it with the complete inert
+shape using that exact ETag. A 412 means a writer changed the record: retain the
+obligation and repeat observation/settlement, never fall back to `*`. A lost
+acknowledgement remains pending until a keyed read confirms the intended inert
+generation. The SDK test proves stale-ETag rejection handling only, not session
+quiescence or service atomicity. Remove the SQL cleanup obligation only after
+confirmed external compaction and durable settlement. Retain the inert key-id
+fence; removing the external row would let a delayed create succeed.
+
+### Remaining implementation gates
+
+The investigation now reproduces actual adapter retries, paginated failures,
+malformed inventory and actual-handler lock/publication scheduling. It also
+finds three concrete unresolved requirements: a trustworthy accounting/writer
+quiescence source, an implemented bounded validated inventory/recovery adapter,
+and an allowlisted diagnostic boundary that excludes raw SDK entity payloads. #217/#218 must not become ready merely because
+SDK primitives exist. Their eventual implementation needs the real adapter's
+negative ownership, retry, cancellation, cursor and cleanup tests; no proposed
+helper in this discovery substitutes for those checks. The additive rollout and
+rollback order above remains required, and the current journal still has fifteen
+entries. No migration has been generated or applied.
+
+Independent security/data-integrity review accepted this discovery disposition:
+the current interfaces cannot safely prove automated terminal erasure. This is
+a negative feasibility finding, not approval to implement or enable recovery.
+The review traced worker cache, admission, periodic/final usage writes, process-local
+drain and ETag exhaustion; no fleet-wide accounting watermark exists.
