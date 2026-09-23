@@ -241,25 +241,29 @@ export async function retryContentDeletions(
  * list empty in the same attempt. Listing always starts from the prefix
  * beginning: deletion itself makes progress, so no marker over a mutating
  * prefix is kept. Intents are taken least recently attempted first, and every
- * attempt is stamped, so a failing intent cannot starve later ones.
+ * attempt is stamped, so a failing intent cannot starve later ones. `owners`
+ * null means every owner, for the daily sweep.
  */
 export async function retryDeletionsBounded(
-  owners: string[],
+  owners: string[] | null,
   client: DeletionClient,
   now: Date,
   budget: Pick<ScanBudget, "expired" | "operationSignal">,
   limits: DeletionLimits,
 ) {
   const db = getDb();
-  const uniqueOwners = [...new Set(owners)];
-  if (uniqueOwners.length === 0) return { attempted: 0, failed: 0 };
+  const uniqueOwners = owners && [...new Set(owners)];
+  if (uniqueOwners?.length === 0 || limits.pages <= 0)
+    return { attempted: 0, failed: 0, pages: 0 };
   const intents = await db
     .select()
     .from(contentDeletions)
     .where(
       and(
         isNull(contentDeletions.completedAt),
-        inArray(contentDeletions.owner, uniqueOwners),
+        uniqueOwners
+          ? inArray(contentDeletions.owner, uniqueOwners)
+          : undefined,
       ),
     )
     .orderBy(
@@ -333,7 +337,7 @@ export async function retryDeletionsBounded(
         ),
       );
   }
-  return { attempted, failed };
+  return { attempted, failed, pages };
 }
 
 /** Retries an explicit owner set while an account deletion is in progress. */
@@ -359,37 +363,15 @@ export async function retryContentDeletionsForOwners(
   return attemptIntents(client, intents, now);
 }
 
-/**
- * Runs every pending deletion, oldest first, for the daily retention sweep.
- * A time budget leaves the remainder durable for the next run.
- */
-export async function retryAllContentDeletions(
-  client: ContentBlobClient,
-  now: Date,
-  limit: number,
-  deadline: number,
-) {
-  const db = getDb();
-  const intents = await db
-    .select()
-    .from(contentDeletions)
-    .where(isNull(contentDeletions.completedAt))
-    .orderBy(asc(contentDeletions.requestedAt))
-    .limit(limit);
-  return attemptIntents(client, intents, now, deadline);
-}
-
 async function attemptIntents(
   client: ContentBlobClient,
   intents: (typeof contentDeletions.$inferSelect)[],
   now: Date,
-  deadline = Number.POSITIVE_INFINITY,
 ) {
   const db = getDb();
   let attempted = 0;
   let failed = 0;
   for (const intent of intents) {
-    if (Date.now() >= deadline) break;
     attempted += 1;
     let completedAt: Date | null = null;
     try {

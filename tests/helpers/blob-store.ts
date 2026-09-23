@@ -46,6 +46,7 @@ export class BlobStore implements ContentBlobClient, ContentBlobPageClient {
   }
 
   async listSessionDirectories(prefix: string, limit?: number) {
+    this.onList?.(prefix, null);
     return this.children(prefix)
       .slice(0, limit)
       .map((blobPrefix) => ({

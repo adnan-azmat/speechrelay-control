@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db/client";
 import {
   accountDeletions,
@@ -99,19 +99,25 @@ export async function requestAccountDeletion(
   return finalizeAccountDeletion(userId, now);
 }
 
-/** Completes pending requests after the retention sweep has retried blobs. */
+/**
+ * Completes pending requests after the retention sweep has retried blobs,
+ * oldest first, and starts none once `expired` says the caller's time is up.
+ */
 export async function finalizePendingAccountDeletions(
   now = new Date(),
   limit = 20,
+  expired: () => boolean = () => false,
 ) {
   const rows = await getDb()
     .select({ userId: accountDeletions.userId })
     .from(accountDeletions)
+    .orderBy(asc(accountDeletions.requestedAt), asc(accountDeletions.userId))
     .limit(limit);
   let finalized = 0;
   let pending = 0;
   let blocked = 0;
   for (const row of rows) {
+    if (expired()) break;
     const result = await finalizeAccountDeletion(row.userId, now);
     if (result.status === "deleted") finalized += 1;
     else if (result.status === "blocked") blocked += 1;

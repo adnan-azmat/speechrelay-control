@@ -1,7 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { contentScanProgress, contentScanRetry } from "@/db/schema";
+import {
+  contentDeletions,
+  contentScanProgress,
+  contentScanRetry,
+  storedSessions,
+} from "@/db/schema";
 import {
   MAX_BLOB_PAGE_SIZE,
   contentPrefix,
@@ -417,6 +422,93 @@ export async function releaseScan(db: Db, claim: Claim) {
     .where(
       and(keyWhere(claim.key), eq(contentScanProgress.leaseId, claim.leaseId)),
     );
+}
+
+/** True when the owner or this session is under a deletion intent. */
+export async function tombstoned(
+  db: Db | Tx,
+  owner: string,
+  sessionId: string,
+) {
+  const [row] = await db
+    .select({ owner: contentDeletions.owner })
+    .from(contentDeletions)
+    .where(
+      and(
+        eq(contentDeletions.owner, owner),
+        inArray(contentDeletions.sessionId, [sessionId, ""]),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * Content seen under a deletion intent was uploaded late or survived a
+ * deletion pass: reopen a completed intent so physical removal runs again.
+ * settle_after is never shortened.
+ */
+export async function reopenIntent(tx: Tx, owner: string, sessionId: string) {
+  await tx
+    .update(contentDeletions)
+    .set({ completedAt: null })
+    .where(
+      and(
+        eq(contentDeletions.owner, owner),
+        inArray(contentDeletions.sessionId, [sessionId, ""]),
+        sql`${contentDeletions.completedAt} is not null`,
+      ),
+    );
+}
+
+/**
+ * Directories whose outcome SQL already decides, with no Blob read: a stored
+ * session (deleted ones included) or one under a deletion intent. Content
+ * seen again under a deleted row or an intent reopens that intent, so a late
+ * upload is removed rather than left until lifecycle expiry. A stored session
+ * that belongs to another owner is `mismatch`, which the caller records as an
+ * error, never a reason to skip; `unknown` needs a read. It takes no owner
+ * lock: it never inserts a row or an intent, and reopening an existing intent
+ * only ever keeps content deleted, so no ordering against an insert matters.
+ */
+export async function settleWithoutRead(
+  db: Db,
+  claim: Claim,
+  entry: DirectoryEntry,
+  advance: boolean,
+): Promise<"unknown" | "mismatch" | "settled"> {
+  if (entry.kind !== "directory") return "unknown";
+  const ownerId = claim.key.ownerId;
+  const [known] = await db
+    .select({
+      surface: storedSessions.surface,
+      keyId: storedSessions.keyId,
+      projectId: storedSessions.projectId,
+      deletedAt: storedSessions.deletedAt,
+    })
+    .from(storedSessions)
+    .where(eq(storedSessions.sessionId, entry.sessionId));
+  if (known) {
+    const sameOwner =
+      known.surface === claim.key.ownerKind &&
+      (claim.key.ownerKind === "playground"
+        ? known.keyId === ownerId
+        : known.projectId === ownerId);
+    if (!sameOwner) return "mismatch";
+  } else if (!(await tombstoned(db, ownerId, entry.sessionId))) {
+    return "unknown";
+  }
+  await fenced(db, claim, async (tx) => {
+    // `known` is read before the lock. A row hidden since then has an intent
+    // recorded in the same moment, still pending, so there is nothing to
+    // reopen; only a completed intent needs it.
+    if (!known || known.deletedAt !== null)
+      await reopenIntent(tx, ownerId, entry.sessionId);
+    await clearRetry(tx, claim.key, entry.blobPrefix);
+    if (advance) await advanceIndex(tx, claim);
+  });
+  if (advance) claim.pageIndex += 1;
+  return "settled";
 }
 
 export type RetryRow = {

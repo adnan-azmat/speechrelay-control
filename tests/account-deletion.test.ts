@@ -199,10 +199,15 @@ describe("account deletion", () => {
     expect(revoked.every((record) => record.revoked_at)).toBe(true);
 
     store.deletesBeforeFailure = Infinity;
-    const result = await runRetentionSweep(store, AFTER_GRACE);
-    expect(result.accountDeletionsFinalized).toBe(1);
+    // Bounded deletion never completes an intent from a page it just deleted
+    // from (#216): the blobs go on this run, and the next run's empty
+    // listing confirms them before the account is removed.
+    const first = await runRetentionSweep(store, AFTER_GRACE);
+    expect(first.accountDeletionsFinalized).toBe(0);
     expect(store.names("content/v1/7d/play-key/")).toEqual([]);
     expect(store.names(`content/v1/7d/${projectId}/`)).toEqual([]);
+    const result = await runRetentionSweep(store, AFTER_GRACE);
+    expect(result.accountDeletionsFinalized).toBe(1);
     expect(await db.select().from(users)).toEqual([]);
     expect(await db.select().from(sessions)).toEqual([]);
     expect(await db.select().from(playgroundGrants)).toEqual([]);

@@ -24,8 +24,11 @@ Every production migration needs its own owner authorization; never run `pnpm db
 `sessions.ts` `visiblePredicate` and `retention-sweep.ts` `selectExpiredSessions`: `least(stored_retention, coalesce(current_setting, default))`, `0` as its own clause, clock passed as a JS `Date`, never `now()`.
 Off must be explicit: a future-dated `started_at` otherwise stays visible.
 
-**A batch cap alone starves owners.**
-The sweep rotates owners through the `content_sweep_state` cursor and resumes at the first failed owner.
+**A batch cap alone starves owners, and a single owner cursor skips the one that failed.**
+2026-09-23 (#216): the sweep keeps leased per-owner, per-tier progress in `content_scan_progress` with purpose `retention` and serves the least recently served key first, as history does. `content_sweep_state` is no longer read or written; it stays only so an older binary can still run during a rollback.
+
+**Bounded deletion confirms an intent on a later attempt, not the one that deleted.**
+2026-09-23 (#216): an intent completes only when all three tiers list empty in one attempt at or after `settle_after`, so the pass that removes the blobs leaves it pending and the next run completes it. Account deletion therefore finishes one daily run after its content is gone; a test that expects both in one sweep is testing the old unbounded path.
 
 **The cron route returns 401 until `CRON_SECRET` is set — the safe state.**
 Never ask for or print the value; the owner sets it in `speechrelay-app`.

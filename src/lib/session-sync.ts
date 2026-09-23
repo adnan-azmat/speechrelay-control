@@ -1,7 +1,6 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db/client";
 import {
-  contentDeletions,
   memberships,
   playgroundGrants,
   playgroundSettings,
@@ -36,10 +35,13 @@ import {
   promotePage,
   recordListingFailure,
   releaseScan,
+  reopenIntent,
   restartScan,
   savePage,
   scanPrefix,
+  settleWithoutRead,
   storageIdentity,
+  tombstoned,
   trustedEntry,
   type Claim,
   type OwnerKind,
@@ -87,7 +89,7 @@ export function legacySync(result: SyncResult) {
 export type SyncClient = Pick<ContentBlobClient, "readText" | "deleteBlob"> &
   ContentBlobPageClient;
 
-type Manifest = {
+export type Manifest = {
   session_id: string;
   surface: "playground" | "api";
   project_id: string | null;
@@ -363,55 +365,20 @@ async function decideEntry(run: Run, claim: Claim, entry: DirectoryEntry) {
   await attempt(run, claim, entry, retry?.attempts ?? 0, true);
 }
 
-/**
- * Directories whose outcome SQL already decides, with no Blob read: a stored
- * session (deleted ones included) or one under a deletion intent. Content
- * seen again under a deleted row or an intent reopens that intent, so a late
- * upload is removed rather than left until lifecycle expiry. A stored session
- * that belongs to another owner is an error, never a reason to skip.
- */
+/** Settles a directory from SQL alone; an owner mismatch is deferred as an error. */
 async function settledWithoutRead(
   run: Run,
   claim: Claim,
   entry: DirectoryEntry,
   advance: boolean,
 ) {
-  if (entry.kind !== "directory") return false;
-  const { db } = run;
-  const ownerId = claim.key.ownerId;
-  const [known] = await db
-    .select({
-      surface: storedSessions.surface,
-      keyId: storedSessions.keyId,
-      projectId: storedSessions.projectId,
-      deletedAt: storedSessions.deletedAt,
-    })
-    .from(storedSessions)
-    .where(eq(storedSessions.sessionId, entry.sessionId));
-  if (known) {
-    const sameOwner =
-      known.surface === claim.key.ownerKind &&
-      (claim.key.ownerKind === "playground"
-        ? known.keyId === ownerId
-        : known.projectId === ownerId);
-    if (!sameOwner) {
-      await attempt(run, claim, entry, 0, advance, {
-        kind: "defer",
-        reason: "owner_mismatch",
-      });
-      return true;
-    }
-  } else if (!(await tombstoned(db, ownerId, entry.sessionId))) {
-    return false;
-  }
-  await fenced(db, claim, async (tx) => {
-    if (!known || known.deletedAt !== null)
-      await reopenIntent(tx, ownerId, entry.sessionId);
-    await clearRetry(tx, claim.key, entry.blobPrefix);
-    if (advance) await advanceIndex(tx, claim);
-  });
-  if (advance) claim.pageIndex += 1;
-  return true;
+  const settled = await settleWithoutRead(run.db, claim, entry, advance);
+  if (settled === "mismatch")
+    await attempt(run, claim, entry, 0, advance, {
+      kind: "defer",
+      reason: "owner_mismatch",
+    });
+  return settled !== "unknown";
 }
 
 /**
@@ -491,24 +458,9 @@ async function readDirectory(
 ): Promise<Outcome> {
   const signal = run.budget.operationSignal(DIRECTORY_READ_MS);
   try {
-    const manifestText = await run.client.readText(
-      `${entry.blobPrefix}manifest.json`,
-      MAX_MANIFEST_BYTES,
-      signal,
-    );
-    if (manifestText === null) return { kind: "defer", reason: "missing" };
-    const manifest = parseManifest(manifestText);
-    if (!manifest || manifest.session_id !== entry.sessionId)
-      return { kind: "defer", reason: "malformed" };
-    // The worker names the surface from the verified key record. A playground
-    // manifest also carries its organization's Playground project for usage,
-    // so project_id alone must never decide ownership (#103).
-    if (
-      manifest.surface !== key.ownerKind ||
-      (key.ownerKind === "api" && manifest.project_id !== key.ownerId) ||
-      (key.ownerKind === "playground" && manifest.key_id !== key.ownerId)
-    )
-      return { kind: "defer", reason: "owner_mismatch" };
+    const read = await readManifest(run.client, key, entry, signal);
+    if (read.kind === "defer") return read;
+    const { manifest } = read;
     const transcript = await run.client.readText(
       `${entry.blobPrefix}transcript.jsonl`,
       MAX_TRANSCRIPT_BYTES,
@@ -601,46 +553,6 @@ async function lockOwner(
   };
 }
 
-async function tombstoned(
-  db: Db | Parameters<Parameters<Db["transaction"]>[0]>[0],
-  owner: string,
-  sessionId: string,
-) {
-  const [row] = await db
-    .select({ owner: contentDeletions.owner })
-    .from(contentDeletions)
-    .where(
-      and(
-        eq(contentDeletions.owner, owner),
-        inArray(contentDeletions.sessionId, [sessionId, ""]),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
-
-/**
- * Content seen under a deletion intent was uploaded late or survived a
- * deletion pass: reopen a completed intent so physical removal runs again.
- * settle_after is never shortened.
- */
-async function reopenIntent(
-  tx: Parameters<Parameters<Db["transaction"]>[0]>[0],
-  owner: string,
-  sessionId: string,
-) {
-  await tx
-    .update(contentDeletions)
-    .set({ completedAt: null })
-    .where(
-      and(
-        eq(contentDeletions.owner, owner),
-        inArray(contentDeletions.sessionId, [sessionId, ""]),
-        sql`${contentDeletions.completedAt} is not null`,
-      ),
-    );
-}
-
 /**
  * The durable decision for a readable directory, under the owner lock: insert
  * it, or record its deletion when a tombstone appeared meanwhile or its
@@ -705,6 +617,40 @@ async function decide(
     .onConflictDoNothing({ target: storedSessions.sessionId })
     .returning({ sessionId: storedSessions.sessionId });
   return rows.length === 1;
+}
+
+/**
+ * Reads one directory's manifest and checks it against the key it was listed
+ * under. Content problems are a deferral reason; I/O errors are thrown.
+ */
+export async function readManifest(
+  client: Pick<ContentBlobClient, "readText">,
+  key: ScanKey,
+  entry: Extract<DirectoryEntry, { kind: "directory" }>,
+  signal: AbortSignal,
+): Promise<
+  | { kind: "defer"; reason: RetryReason }
+  | { kind: "manifest"; manifest: Manifest }
+> {
+  const text = await client.readText(
+    `${entry.blobPrefix}manifest.json`,
+    MAX_MANIFEST_BYTES,
+    signal,
+  );
+  if (text === null) return { kind: "defer", reason: "missing" };
+  const manifest = parseManifest(text);
+  if (!manifest || manifest.session_id !== entry.sessionId)
+    return { kind: "defer", reason: "malformed" };
+  // The worker names the surface from the verified key record. A playground
+  // manifest also carries its organization's Playground project for usage,
+  // so project_id alone must never decide ownership (#103).
+  if (
+    manifest.surface !== key.ownerKind ||
+    (key.ownerKind === "api" && manifest.project_id !== key.ownerId) ||
+    (key.ownerKind === "playground" && manifest.key_id !== key.ownerId)
+  )
+    return { kind: "defer", reason: "owner_mismatch" };
+  return { kind: "manifest", manifest };
 }
 
 export function parseManifest(value: string): Manifest | null {
