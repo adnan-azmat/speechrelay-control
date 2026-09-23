@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import nextConfig from "../next.config";
+import { siteHref } from "@/design/sites";
 
 // The header rules are the whole product of #125 and #160; assert on the config
 // the server actually serves rather than on a copy of the strings.
@@ -62,6 +63,28 @@ describe("security response headers (#125)", () => {
     expect(csp).toContain("script-src 'self'");
     expect(scriptDirective(csp)).not.toContain("unsafe-inline");
     expect(scriptDirective(csp)).not.toContain("unsafe-eval");
+  });
+});
+
+describe("no-JS sign-in and sign-out redirects", () => {
+  // A no-JS server-action form is a native POST that redirects off-origin, and
+  // browsers block that redirect unless form-action lists its target. The live
+  // no-JS sign-in POST answered 303 to github.com (2026-09-23).
+  it("lets the form POST redirect to every provider and site it can reach", async () => {
+    const formAction = valueOf(await headerRules(), "Content-Security-Policy")
+      ?.split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith("form-action"))
+      ?.split(" ")
+      .slice(1);
+    // Exact, so an accidental widening fails as well as a missing target.
+    expect(formAction).toEqual([
+      "'self'",
+      "https://github.com",
+      "https://accounts.google.com",
+      new URL(siteHref("www")).origin,
+      new URL(siteHref("play")).origin,
+    ]);
   });
 });
 
