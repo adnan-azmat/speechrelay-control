@@ -27,6 +27,9 @@ async function render() {
   );
 }
 
+const footerAccess = (html: string) =>
+  html.match(/<nav aria-label="Access">([\s\S]*?)<\/nav>/)?.[1] ?? "";
+
 describe("site navigation", () => {
   it("wraps every page in the shared header with a skip target", async () => {
     user.current = null;
@@ -55,6 +58,14 @@ describe("site navigation", () => {
     const html = await render();
     expect(html).toContain('href="/signin"');
     expect(html).not.toContain("Sign out");
+    expect(footerAccess(html)).toContain('<a href="/signin">Sign in</a>');
+  });
+
+  it("offers the dashboard, not sign-in, in a signed-in visitor's footer (#185)", async () => {
+    user.current = { id: "u1", email: "ada@example.test", name: "Ada" };
+    const access = footerAccess(await render());
+    expect(access).toContain('<a href="/dashboard">Dashboard</a>');
+    expect(access).not.toContain("Sign in");
   });
 
   it("names a signed-in visitor and signs them out with a post, never a link", async () => {

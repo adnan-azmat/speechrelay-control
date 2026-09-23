@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import styles from "./site-chrome.module.css";
 import { SiteMenu } from "./site-menu";
 import { SiteNav } from "./site-nav";
-import type { SiteId } from "./sites";
+import { siteHref, type SiteId } from "./sites";
 
 /* The mark: four transcript turns, alternately indented, on a 24-unit grid
    (owner-approved drawing, 2026-09-18). Two turns take the text colour and two
@@ -163,14 +163,30 @@ export function SiteHeader({
 export function SiteFooter({
   legalLinks,
   current,
+  access = { href: `${siteHref("app")}/signin`, label: "Sign in" },
 }: {
   legalLinks?: readonly { href: string; label: string }[];
   current?: SiteId;
+  /** The access route after the surfaces (#185): "Sign in" by default, which
+      claims nothing about the session; speechrelay-control passes "Dashboard"
+      when it knows you are signed in. */
+  access?: { href: string; label: string };
 }) {
   return (
     <footer className={styles.footer} data-site-chrome="footer">
       <div className={styles.footerInner}>
-        {current ? <SiteNav current={current} label="Surfaces" /> : null}
+        {current ? (
+          <div className={styles.footerRoutes}>
+            <SiteNav current={current} label="Surfaces" />
+            <nav aria-label="Access">
+              <ul className={styles.navList}>
+                <li>
+                  <a href={access.href}>{access.label}</a>
+                </li>
+              </ul>
+            </nav>
+          </div>
+        ) : null}
         {legalLinks ? (
           <nav aria-label="Legal">
             <ul className={styles.legalList}>

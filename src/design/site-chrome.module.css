@@ -9,6 +9,13 @@
   margin: 0 auto;
   padding: var(--space-4) 0;
 }
+/* The surfaces and the access route read as one row, as they do in the
+   header; access wraps under the surfaces when the row runs out. */
+.footerRoutes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
 .primary {
   display: flex;
   flex-wrap: wrap;

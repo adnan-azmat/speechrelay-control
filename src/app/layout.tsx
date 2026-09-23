@@ -63,7 +63,18 @@ export default async function RootLayout({
           }
         />
         <main id="main">{children}</main>
-        <SiteFooter current="app" legalLinks={LEGAL_LINKS} />
+        <SiteFooter
+          current="app"
+          legalLinks={LEGAL_LINKS}
+          // The footer's access route agrees with the header: this origin
+          // knows the session, so a signed-in visitor is offered the
+          // dashboard, not a sign-in they have already done.
+          access={
+            user
+              ? { href: "/dashboard", label: "Dashboard" }
+              : { href: "/signin", label: "Sign in" }
+          }
+        />
       </body>
     </html>
   );

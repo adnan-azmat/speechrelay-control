@@ -12,6 +12,13 @@ body {
   font-size: var(--text-base);
   font-weight: var(--weight-body);
   line-height: var(--leading-body);
+  /* A short page keeps the footer at the bottom of the viewport (#185): the
+     body is a column at least one screen tall and main takes the slack, so a
+     long page scrolls exactly as before. svh, not vh, so a mobile browser's
+     collapsing toolbar cannot push the footer below the fold. */
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
 }
 /* The page column. The chrome takes the same token, so the wordmark and the
    page heading share an edge on every surface. */
@@ -19,6 +26,7 @@ main {
   width: min(100% - 2 * var(--page-gutter), var(--layout-page));
   margin: 0 auto;
   padding: var(--section-gap) 0;
+  flex: 1 0 auto;
 }
 /* Headings are set in the serif that sets the transcript, so the pages are
    typographically the same document the product produces. Weight, tracking and

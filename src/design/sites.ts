@@ -80,4 +80,5 @@ export const DESTINATIONS: readonly Destination[] = [
 export const LEGAL_LINKS: readonly { href: string; label: string }[] = [
   { href: `${siteHref("www")}/privacy`, label: "Privacy Policy" },
   { href: `${siteHref("www")}/terms`, label: "Terms of Service" },
+  { href: `${siteHref("www")}/dpa`, label: "Data Processing Addendum" },
 ];
