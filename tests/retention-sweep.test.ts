@@ -302,6 +302,18 @@ describe("content retention cron route", () => {
       new Request(url, { headers: { authorization: "Bearer nope" } }),
     );
     expect(wrong.status).toBe(401);
+    // Same length, longer and prefix-extended values must all be refused
+    // without throwing, whatever their length relative to the secret.
+    for (const value of [
+      "Bearer test-secreX",
+      "Bearer test-secret-and-more",
+      "Bearer test-secretX",
+    ]) {
+      const response = await runCron(
+        new Request(url, { headers: { authorization: value } }),
+      );
+      expect(response.status).toBe(401);
+    }
     expect(
       (
         await runCron(

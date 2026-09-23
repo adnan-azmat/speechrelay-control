@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { error } from "@/lib/http";
 import { runRetentionSweep } from "@/lib/retention-sweep";
 
@@ -26,9 +26,11 @@ function authorized(request: Request): boolean {
   if (!secret) return false;
   const header = request.headers.get("authorization");
   if (!header) return false;
-  const expected = Buffer.from(`Bearer ${secret}`);
-  const provided = Buffer.from(header);
-  return (
-    provided.length === expected.length && timingSafeEqual(provided, expected)
-  );
+  // Hashing both sides gives equal-length inputs, so neither an early length
+  // check nor timingSafeEqual's length throw can reveal the secret's length.
+  return timingSafeEqual(digest(header), digest(`Bearer ${secret}`));
+}
+
+function digest(value: string): Buffer {
+  return createHash("sha256").update(value).digest();
 }
