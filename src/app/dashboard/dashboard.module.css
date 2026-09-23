@@ -1,5 +1,5 @@
-/* Session rows carry several actions; on a narrow screen the table scrolls
-   inside its own box instead of widening the page. */
+/* A wide table (usage) scrolls inside its own box on a narrow screen instead
+   of widening the page. */
 .tableScroll {
   overflow-x: auto;
 }
@@ -14,14 +14,16 @@
 /* The key inventory: one rule-separated row per key, with its facts in a
    definition list and its action in the same row. Rules rather than cards, per
    the identity (#173). */
-.keyInventory {
+.keyInventory,
+.sessionList {
   margin: 0;
   padding: 0;
   list-style: none;
   border-top: 1px solid var(--color-border);
 }
 
-.keyRow {
+.keyRow,
+.sessionRow {
   display: grid;
   gap: var(--space-2) var(--space-5);
   padding: var(--space-4) 0;
@@ -66,7 +68,8 @@
   margin: 0;
 }
 
-.keyAction {
+.keyAction,
+.sessionActions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -92,6 +95,13 @@
     grid-row: 1 / span 2;
     align-self: center;
   }
+}
+
+/* Sessions stack at every width (#224): the start time, the facts, then one
+   line of actions. Five actions beside the facts wrapped into a ragged second
+   line at 1440px, so they sit below instead, in reading and tab order. */
+.sessionLink {
+  font-weight: 700;
 }
 
 .transcript {

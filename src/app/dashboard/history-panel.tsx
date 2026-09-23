@@ -1,11 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { modeLabel } from "@/lib/dashboard/presentation";
 import type { RetentionSeconds } from "@/lib/retention";
 import styles from "./dashboard.module.css";
-import { ScrollRegion } from "./scroll-region";
 import {
   deleteStoredSession,
   loadHistory,
@@ -287,77 +286,83 @@ export function HistoryPanel({
         </p>
       ) : null}
       {sessions && sessions.length > 0 ? (
-        <ScrollRegion className={styles.tableScroll} label="Session history">
-          <table>
-            <thead>
-              <tr>
-                <th>Started</th>
-                <th>Mode</th>
-                <th>Audio</th>
-                <th>Retention</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sessions.map((session) => {
-                const id = session.session_id;
-                const download = `/api/sessions/${encodeURIComponent(id)}/download`;
-                const open = transcript?.sessionId === id;
-                const panelId = `transcript-${encodeURIComponent(id)}`;
-                return (
-                  <Fragment key={id}>
-                    <tr>
-                      <td>
-                        <Link
-                          href={`/dashboard/sessions/${encodeURIComponent(id)}`}
-                        >
-                          <time dateTime={session.started_at}>
-                            {localDateTime(session.started_at)}
-                          </time>
-                        </Link>
-                      </td>
-                      <td>{modeLabel(session.mode)}</td>
-                      <td>{session.audio_seconds} seconds</td>
-                      <td>{retentionLabel(session.retention_seconds)}</td>
-                      <td className={styles.actions}>
-                        <button
-                          type="button"
-                          aria-expanded={open}
-                          aria-controls={open ? panelId : undefined}
-                          onClick={() => void toggleTranscript(id)}
-                        >
-                          {open ? "Hide transcript" : "Show transcript"}
-                        </button>
-                        <a href={download}>Download text transcript</a>
-                        <a href={`${download}?format=json`}>
-                          Download JSON transcript
-                        </a>
-                        <a href={`${download}?format=audio`}>Download audio</a>
-                        <button
-                          type="button"
-                          disabled={pending.has(id)}
-                          onClick={() => void remove(id)}
-                        >
-                          {pending.has(id) ? "Deleting…" : "Delete session"}
-                        </button>
-                      </td>
-                    </tr>
-                    {open ? (
-                      <tr>
-                        <td colSpan={5}>
-                          <TranscriptView
-                            id={panelId}
-                            transcript={transcript}
-                          />
-                        </td>
-                      </tr>
-                    ) : null}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </ScrollRegion>
+        // One rule-separated row per session, as in the key inventory (#173):
+        // start time, facts, then actions, so nothing is squeezed into a
+        // table column at 375px (#224).
+        <ul className={styles.sessionList}>
+          {sessions.map((session) => {
+            const id = session.session_id;
+            const download = `/api/sessions/${encodeURIComponent(id)}/download`;
+            const open = transcript?.sessionId === id;
+            const panelId = `transcript-${encodeURIComponent(id)}`;
+            // Every row repeats the same action names; the start time says
+            // which session each one acts on.
+            const startedId = `started-${encodeURIComponent(id)}`;
+            return (
+              <li key={id} className={styles.sessionRow}>
+                <Link
+                  href={`/dashboard/sessions/${encodeURIComponent(id)}`}
+                  className={styles.sessionLink}
+                >
+                  <time id={startedId} dateTime={session.started_at}>
+                    {localDateTime(session.started_at)}
+                  </time>
+                </Link>
+                <dl className={styles.keyFacts}>
+                  <div>
+                    <dt>Mode</dt>
+                    <dd>{modeLabel(session.mode)}</dd>
+                  </div>
+                  <div>
+                    <dt>Audio</dt>
+                    <dd>{session.audio_seconds} seconds</dd>
+                  </div>
+                  <div>
+                    <dt>Retention</dt>
+                    <dd>{retentionLabel(session.retention_seconds)}</dd>
+                  </div>
+                </dl>
+                <div className={styles.sessionActions}>
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-controls={open ? panelId : undefined}
+                    aria-describedby={startedId}
+                    onClick={() => void toggleTranscript(id)}
+                  >
+                    {open ? "Hide transcript" : "Show transcript"}
+                  </button>
+                  <a href={download} aria-describedby={startedId}>
+                    Download text transcript
+                  </a>
+                  <a
+                    href={`${download}?format=json`}
+                    aria-describedby={startedId}
+                  >
+                    Download JSON transcript
+                  </a>
+                  <a
+                    href={`${download}?format=audio`}
+                    aria-describedby={startedId}
+                  >
+                    Download audio
+                  </a>
+                  <button
+                    type="button"
+                    disabled={pending.has(id)}
+                    aria-describedby={startedId}
+                    onClick={() => void remove(id)}
+                  >
+                    {pending.has(id) ? "Deleting…" : "Delete session"}
+                  </button>
+                </div>
+                {open ? (
+                  <TranscriptView id={panelId} transcript={transcript} />
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
       ) : null}
       {!loading && nextCursor !== null ? (
         <button

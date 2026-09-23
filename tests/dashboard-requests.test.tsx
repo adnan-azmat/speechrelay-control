@@ -339,6 +339,23 @@ describe("history panel", () => {
     expect(html).not.toContain("No sessions stored yet");
   });
 
+  it("lists each session as one row whose actions name their session (#224)", () => {
+    const html = render([row], "complete", { status: "complete", inserted: 0 });
+    // A table squeezed the actions into a ~390px-tall row at 375px.
+    expect(html).not.toContain("<table");
+    for (const action of [
+      "Show transcript",
+      "Download text transcript",
+      "Download JSON transcript",
+      "Download audio",
+      "Delete session",
+    ])
+      expect(html).toContain(action);
+    const started = html.match(/<time id="([^"]+)"/)?.[1];
+    expect(started).toBeTruthy();
+    expect(html.split(`aria-describedby="${started}"`)).toHaveLength(6);
+  });
+
   it("confirms an empty history only from a complete check (#215)", () => {
     expect(
       render([], "complete", { status: "complete", inserted: 0 }),
@@ -507,7 +524,7 @@ describe("key inventory (#173)", () => {
       join(process.cwd(), "src/app/dashboard/dashboard.module.css"),
       "utf8",
     );
-    const row = css.match(/\.keyRow\s*\{[^}]*\}/s)?.[0] ?? "";
+    const row = css.match(/\.keyRow[^{]*\{[^}]*\}/s)?.[0] ?? "";
     expect(row).toContain("overflow-wrap: anywhere");
   });
 });
