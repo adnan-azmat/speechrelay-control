@@ -2,11 +2,19 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+# Actions minutes are metered: CI runs on main and on pull requests only, and a
+# newer push cancels the older run instead of both running to the end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       DATABASE_URL: postgresql://replace-me
     steps:
@@ -27,6 +35,7 @@ jobs:
 
   hygiene:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:

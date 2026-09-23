@@ -4,8 +4,12 @@ name: Dependency audit
 # workflow is what notices a newly published advisory against code already on
 # main: the weekly run needs no push (#137).
 on:
+  # Only a dependency change can change the answer between weekly runs.
   push:
+    branches: [main]
+    paths: [package.json, pnpm-lock.yaml, .github/workflows/audit.yml]
   pull_request:
+    paths: [package.json, pnpm-lock.yaml, .github/workflows/audit.yml]
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
@@ -13,6 +17,7 @@ on:
 jobs:
   audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

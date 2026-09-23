@@ -115,7 +115,7 @@ deterministic) — never a service container, never a real cloud Postgres.
 records this app writes; `tests/contracts.test.ts` checks the pinned
 `contracts/v1/` fixture.
 
-CI runs on every push: install with a frozen lockfile, format:check, lint,
+CI runs on every push to `main` and every pull request: install with a frozen lockfile, format:check, lint,
 typecheck, test, build, and text hygiene on changed files. `pnpm test` is the one
 check that is cheap enough to run on every change; keep it that way — no network
 calls, no sleeps, no real database.
