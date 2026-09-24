@@ -6,9 +6,11 @@ import {
   apiKeys,
   memberships,
   playgroundGrants,
+  playgroundSettings,
   projects,
   users,
 } from "@/db/schema";
+import { contentStorageIsLive } from "@/lib/content-blob";
 import { classifyFailure } from "@/lib/errors";
 import { corsHeaders, error } from "@/lib/http";
 import {
@@ -26,15 +28,28 @@ import {
 } from "@/lib/playground-ledger";
 import { getSessionUser } from "@/lib/auth/session";
 import { requestOriginFailure } from "@/lib/request-origin";
+import { PLAYGROUND_DEFAULT_RETENTION_SECONDS } from "@/lib/retention";
 
 type GrantOutcome =
-  | { kind: "issued" }
+  | { kind: "issued"; retentionSeconds: number }
   | { kind: "limited" }
   | { kind: "account_unverified" }
   | { kind: "account_deleting" }
   | { kind: "lifetime_exhausted" };
 
 export const runtime = "nodejs";
+
+// The contract's playground issued_scopes, in its order. store_content is
+// issued only to an account that records sessions.
+function playgroundScopes(storeContent: boolean) {
+  return [
+    "asr",
+    "mode_mt",
+    "speakers_2",
+    ...(storeContent ? ["store_content"] : []),
+    "surface_playground",
+  ].join(",");
+}
 
 function disabledOrForbidden(request: Request) {
   const config = getPlaygroundConfig();
@@ -117,13 +132,16 @@ export async function POST(request: Request) {
     quota_audio_seconds: access.config.audioSeconds,
     consumed_audio_seconds: 0,
     expires_at: expiresStamp,
-    // surface_playground makes the worker store content under this key, not
-    // under project_id, which every organization member can list (#103).
-    scopes: "asr,surface_playground",
+    // The worker enforces mode_mt and speakers_2 (#87). surface_playground
+    // makes it store content under this key, not under project_id, which every
+    // organization member can list (#103). store_content is added below only
+    // when this account records sessions.
+    scopes: playgroundScopes(false),
     project_id: null as string | null,
     salt,
     digest: digest(salt, issued.secret),
   };
+  let retentionSeconds = 0;
   let stage: "transaction" | "key_store" | "grant_activation" = "transaction";
   try {
     const outcome = await db.transaction(async (tx): Promise<GrantOutcome> => {
@@ -163,6 +181,23 @@ export async function POST(request: Request) {
       // durable identity to ledger against, so refuse rather than issue.
       const account = await resolvePlaygroundAccount(tx, user.id);
       if (!account) return { kind: "account_unverified" };
+      const retention = contentStorageIsLive()
+        ? ((
+            await tx
+              .select({ value: playgroundSettings.retentionSeconds })
+              .from(playgroundSettings)
+              .where(
+                and(
+                  eq(playgroundSettings.provider, account.provider),
+                  eq(
+                    playgroundSettings.providerAccountId,
+                    account.providerAccountId,
+                  ),
+                ),
+              )
+          )[0]?.value ?? PLAYGROUND_DEFAULT_RETENTION_SECONDS)
+        : 0;
+      record.scopes = playgroundScopes(retention > 0);
       const unlimited = access.config.unlimitedAccounts.has(
         `${account.provider.toLowerCase()}:${account.providerAccountId}`,
       );
@@ -225,7 +260,7 @@ export async function POST(request: Request) {
         expiresAt,
         state: "pending",
       });
-      return { kind: "issued" };
+      return { kind: "issued", retentionSeconds: retention };
     });
     if (outcome.kind === "account_unverified") {
       return Response.json(
@@ -278,6 +313,7 @@ export async function POST(request: Request) {
         },
       );
     }
+    retentionSeconds = outcome.retentionSeconds;
     // A projection failure leaves this committed grant pending and charged
     // until it expires, rather than handing out unaccounted usable audio.
     stage = "key_store";
@@ -303,7 +339,14 @@ export async function POST(request: Request) {
     );
   }
   return Response.json(
-    { token: issued.token, expires_at: expiresStamp },
+    {
+      token: issued.token,
+      expires_at: expiresStamp,
+      // The playground asks the worker to record only when this says so, and
+      // with this retention; the key record's scopes are what the worker trusts.
+      store_content: retentionSeconds > 0,
+      ...(retentionSeconds > 0 ? { retention_seconds: retentionSeconds } : {}),
+    },
     { status: 201, headers: cors },
   );
 }

@@ -11,6 +11,7 @@ import {
   memberships,
   organizations,
   playgroundGrants,
+  playgroundSettings,
   projects,
   sessions,
   users,
@@ -31,6 +32,7 @@ afterEach(() => {
   delete process.env.PLAYGROUND_GRANTS_PER_DAY;
   delete process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS;
   delete process.env.PLAYGROUND_UNLIMITED_ACCOUNTS;
+  delete process.env.CONTENT_STORAGE_LIVE;
 });
 
 async function seed(withMembership = true) {
@@ -175,7 +177,9 @@ describe("playground token route", () => {
     const body = (await response!.json()) as {
       token: string;
       expires_at: string;
+      store_content: boolean;
     };
+    expect(body.store_content).toBe(false);
     expect(body.token).toMatch(/^srk_/);
     expect(body.expires_at).toMatch(/\+00:00$/);
     expect(new Date(body.expires_at).getTime()).toBeGreaterThan(before);
@@ -186,7 +190,7 @@ describe("playground token route", () => {
     )[0];
     expect(record).toEqual(
       expect.objectContaining({
-        scopes: "asr,surface_playground",
+        scopes: "asr,mode_mt,speakers_2,surface_playground",
         quota_audio_seconds: 321,
         expires_at: body.expires_at,
       }),
@@ -201,6 +205,38 @@ describe("playground token route", () => {
     expect((await db.select().from(projects))[0]).toEqual(
       expect.objectContaining({ name: "Playground", slug: "playground" }),
     );
+  });
+
+  it("grants store_content only while storage is live and retention is on", async () => {
+    const db = await seed();
+    const path = await enableStore();
+    process.env.CONTENT_STORAGE_LIVE = "true";
+    const issue = async () => {
+      const response = await POST(request());
+      expect(response!.status).toBe(201);
+      const body = (await response!.json()) as Record<string, unknown>;
+      const records = JSON.parse(await readFile(path, "utf8")) as Array<{
+        scopes: string;
+      }>;
+      return { body, scopes: records.at(-1)!.scopes };
+    };
+    // No saved setting means the 30-day default, which records.
+    expect(await issue()).toEqual({
+      body: expect.objectContaining({
+        store_content: true,
+        retention_seconds: 2592000,
+      }),
+      scopes: "asr,mode_mt,speakers_2,store_content,surface_playground",
+    });
+    await db.insert(playgroundSettings).values({
+      provider: "google",
+      providerAccountId: "google-u1",
+      retentionSeconds: 0,
+    });
+    const off = await issue();
+    expect(off.scopes).toBe("asr,mode_mt,speakers_2,surface_playground");
+    expect(off.body.store_content).toBe(false);
+    expect(off.body).not.toHaveProperty("retention_seconds");
   });
 
   it("limits grants in a rolling 24-hour window", async () => {
