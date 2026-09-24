@@ -1,17 +1,29 @@
 .page {
   display: grid;
   gap: var(--space-5);
-  justify-items: center;
   padding-block: var(--space-6);
 }
 
-/* The one focal point: a narrow panel, raised on the page's own surface. */
+/* The signed-out pages are one panel, like the playground's card, so the page
+   column is the playground's card width and the header, the panel and the
+   footer share both edges (owner, 2026-09-24, #237). The dashboard keeps the
+   ink default, --layout-wide, which its tables need. */
+:global(body):has(.page) {
+  --layout-page: 47.5rem;
+}
+
+/* The one focal point: the panel spans the column, raised on the page's own
+   surface; its contents keep the short measure a sign-in form reads best at. */
 .panel {
-  width: min(100%, 26rem);
+  width: 100%;
   padding: var(--space-6);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
+}
+
+.panel > * {
+  max-width: 26rem;
 }
 
 @media (max-width: 30rem) {
@@ -96,5 +108,4 @@
 .aside {
   margin: 0;
   color: var(--color-muted);
-  text-align: center;
 }
