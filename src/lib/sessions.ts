@@ -41,8 +41,14 @@ const sessionFields = {
   started_at: storedSessions.startedAt,
   ended_at: storedSessions.endedAt,
   audio_seconds: storedSessions.audioSeconds,
-  retention_seconds: storedSessions.retentionSeconds,
-  expires_at: storedSessions.expiresAt,
+  // The effective period, not the stored promise: a lowered setting shortens
+  // existing sessions, and the sweep deletes them on this date, so history
+  // must not show the longer one (#93 live pass, 2026-09-24).
+  retention_seconds: effectiveRetentionSql().mapWith(Number),
+  expires_at:
+    sql<Date>`least(${storedSessions.expiresAt}, ${storedSessions.startedAt} + make_interval(secs => ${currentRetentionSql()}))`.mapWith(
+      storedSessions.expiresAt,
+    ),
 };
 
 const sessionDetailFields = {
@@ -77,8 +83,12 @@ function currentRetentionSql() {
  * still be hidden after the user asked us to keep nothing. The clock is a
  * bound parameter, never SQL `now()`, so tests under fake timers are exact.
  */
+function effectiveRetentionSql() {
+  return sql<number>`least(${storedSessions.retentionSeconds}, ${currentRetentionSql()})`;
+}
+
 function visiblePredicate(now: Date): SQL {
-  const effective = sql<number>`least(${storedSessions.retentionSeconds}, ${currentRetentionSql()})`;
+  const effective = effectiveRetentionSql();
   return and(
     sql`${effective} <> 0`,
     sql`${storedSessions.startedAt} + make_interval(secs => ${effective}) > ${now}`,

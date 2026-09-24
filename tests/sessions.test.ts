@@ -432,6 +432,51 @@ describe("sessions routes", () => {
     }
   });
 
+  // Seen live 2026-09-24: after 30 → 7 days, history still said 30 days for
+  // sessions the sweep would delete at 7.
+  it("reports the shortened period for sessions it still shows", async () => {
+    const { db } = await seed();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:00:00.000Z"));
+    try {
+      await db.insert(playgroundSettings).values({
+        provider: "github",
+        providerAccountId: "account-a",
+        retentionSeconds: 2592000,
+      });
+      await db.insert(storedSessions).values({
+        sessionId: "kept-shorter",
+        surface: "playground",
+        keyId: "worker-key",
+        provider: "github",
+        providerAccountId: "account-a",
+        mode: "transcribe",
+        startedAt: new Date("2026-09-06T00:00:00.000Z"),
+        endedAt: new Date("2026-09-06T00:01:00.000Z"),
+        audioSeconds: 60,
+        retentionSeconds: 7776000,
+        expiresAt: new Date("2026-12-05T00:00:00.000Z"),
+      });
+      const effective = {
+        retention_seconds: 2592000,
+        expires_at: "2026-10-06T00:00:00.000Z",
+      };
+      const history = (await (
+        await list(request("/api/sessions", "token-a"))
+      ).json()) as { sessions: Array<Record<string, unknown>> };
+      expect(
+        history.sessions.find((row) => row.session_id === "kept-shorter"),
+      ).toMatchObject(effective);
+      const one = await getOne(
+        request("/api/sessions/kept-shorter", "token-a"),
+        params("kept-shorter"),
+      );
+      expect(await one.json()).toMatchObject(effective);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not resurrect expired sessions when a setting is raised", async () => {
     const { db } = await seed();
     vi.useFakeTimers();
