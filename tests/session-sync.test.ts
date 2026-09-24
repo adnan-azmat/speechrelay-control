@@ -164,6 +164,21 @@ describe("session content sync", () => {
     }
   });
 
+  it("stores the owner's shorter retention, not the longer one the manifest asks for", async () => {
+    const { db } = await seed();
+    const prefix = "content/v1/90d/key-a/";
+    await syncSessionsForUser(
+      "user-a",
+      clientFor(prefix, "session-1", manifest({ retention_seconds: 7776000 })),
+    );
+    const [row] = await db.select().from(storedSessions);
+    // No playground setting, so the 30-day default applies.
+    expect(row).toMatchObject({
+      retentionSeconds: 2592000,
+      expiresAt: new Date("2026-10-07T00:00:00.000Z"),
+    });
+  });
+
   it("downloads speaker text from worker-recorded lines after ingestion", async () => {
     // The pinned lines are produced by the worker's recorder (#102), so this
     // covers the stored format end to end rather than a hand-written mock.

@@ -609,10 +609,10 @@ async function decide(
       audioSeconds: manifest.audio_seconds,
       audioBlobPath: `${outcome.blobPrefix}audio.wav`,
       transcriptJsonl: outcome.transcript,
-      retentionSeconds: manifest.retention_seconds,
-      expiresAt: new Date(
-        startedAt.valueOf() + manifest.retention_seconds * 1000,
-      ),
+      // The owner's setting wins over a longer period the client asked for,
+      // as the sweep already enforces; store what will actually happen (#239).
+      retentionSeconds: effective,
+      expiresAt: new Date(startedAt.valueOf() + effective * 1000),
     })
     .onConflictDoNothing({ target: storedSessions.sessionId })
     .returning({ sessionId: storedSessions.sessionId });
