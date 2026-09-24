@@ -7,6 +7,7 @@ import { accounts, sessions, users, verificationTokens } from "@/db/schema";
 import { allowedRedirect } from "@/lib/playground";
 import { createUser } from "./provision";
 import { configuredProviders } from "./providers";
+import { withFixedTestSessions } from "./test-login";
 
 export { createUser, provisionUser } from "./provision";
 
@@ -16,12 +17,14 @@ export const authConfig = {
   // This schema is mandatory: the adapter defaults use singular table names that
   // do not match this schema. authenticatorsTable is only for WebAuthn methods,
   // which this project never calls.
-  adapter: DrizzleAdapter(getDb(), {
-    usersTable: users,
-    accountsTable: accounts,
-    sessionsTable: sessions,
-    verificationTokensTable: verificationTokens,
-  }),
+  adapter: withFixedTestSessions(
+    DrizzleAdapter(getDb(), {
+      usersTable: users,
+      accountsTable: accounts,
+      sessionsTable: sessions,
+      verificationTokensTable: verificationTokens,
+    }),
+  ),
   session: { strategy: "database" },
   providers: [
     ...(configured.includes("github")

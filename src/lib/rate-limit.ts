@@ -3,12 +3,13 @@ import { and, count, eq, gte, lte, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { rateLimitHits, rateLimitSalt } from "@/db/schema";
 
-export type RateLimitBucket = "waitlist" | "playground_attempts";
+export type RateLimitBucket = "waitlist" | "playground_attempts" | "test_login";
 export type RateLimitResult = { allowed: boolean; retryAfterSeconds: number };
 
 const limits: Record<RateLimitBucket, number> = {
   waitlist: 5,
   playground_attempts: 30,
+  test_login: 10,
 };
 const WINDOW_SECONDS = 60 * 60;
 

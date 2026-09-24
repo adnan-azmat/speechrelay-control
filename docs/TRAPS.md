@@ -74,3 +74,9 @@ It rewrites the file every time the dev server starts (`node_modules/next/dist/s
 
 **`describeError` is not safe where an error may carry a key record or bound values.**
 2026-09-23 (#221): an Azure Table 400 echoes the entity it was sent, so the token route logged salt, digest, project and label through `describeError`, whose patterns only remove credential shapes. Where the failing call handled a record, log `classifyFailure` (a fixed class and a checked status) and the step, never the message. Key issuance logs nothing on failure; if it gains a log line, use the same helper.
+
+**A route handler's `notFound()` answers an empty 404, not the site's 404 page.**
+2026-09-24 (#238): measured on `next start`; an unknown address gets the rendered not-found page. The test-only login therefore has no route at its public path and `src/proxy.ts` rewrites only secret-bearing requests to the handler.
+
+**Auth.js extends any database session shorter than its 30-day maxAge on the first read.**
+2026-09-24 (#238): `@auth/core` updates `expires` once `expires - maxAge + updateAge <= now`, which a one-hour session meets at once. `withFixedTestSessions` keeps the test user's one-hour sessions fixed; any other short session needs the same treatment.
