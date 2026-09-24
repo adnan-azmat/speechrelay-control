@@ -92,18 +92,18 @@ export function AccountSignedIn({
   name,
   dashboardHref,
   signOutHref,
-  signOut,
+  signOutAction,
 }: {
   name: string | null;
   dashboardHref: string;
-  /** Where "Sign out" goes when it is a link. Ignored if `signOut` is given. */
+  /** Where "Sign out" goes when it is a link. Ignored if `signOutAction` is given. */
   signOutHref?: string;
-  /** A caller's own sign-out control. `speechrelay-control` holds the session
+  /** A form action that signs out. `speechrelay-control` holds the session
       cookie, so it signs out with a form POST rather than a link a cross-site
       request could trigger; `speechrelay-play` holds no session and links to
-      the dashboard's confirmation page instead. The shape stays the same
-      either way, which is the reason this lives in the chrome at all. */
-  signOut?: ReactNode;
+      the dashboard's confirmation page instead. The chrome renders both, so
+      the button looks like the link beside it (#235). */
+  signOutAction?: (formData: FormData) => void | Promise<void>;
 }) {
   return (
     <>
@@ -113,7 +113,16 @@ export function AccountSignedIn({
       <a className={styles.accountAction} href={dashboardHref}>
         Dashboard
       </a>
-      {signOut ?? (
+      {signOutAction ? (
+        <form className={styles.accountForm} action={signOutAction}>
+          <button
+            className={`${styles.accountAction} ${styles.accountButton}`}
+            type="submit"
+          >
+            Sign out
+          </button>
+        </form>
+      ) : (
         <a className={styles.accountAction} href={signOutHref}>
           Sign out
         </a>

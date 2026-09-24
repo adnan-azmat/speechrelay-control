@@ -75,6 +75,22 @@
 .accountAction:hover {
   color: var(--color-text);
 }
+/* The form only carries the POST; its button lines up and reads as the
+   account links beside it (#235). */
+.accountForm {
+  display: contents;
+}
+.accountButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
 /* The lock-ups (#195). Horizontal is the header; stacked is a centred entry
    point. Both are one link, so the mark and the word are never separately
    clickable, and the word supplies the accessible name for the mark. */
@@ -216,6 +232,9 @@
 /* Forced colours replaces the palette, so a control's boundary is re-stated in
    a system colour rather than left to whatever the fill was. */
 @media (forced-colors: active) {
+  .accountButton {
+    color: LinkText;
+  }
   .button,
   .buttonSecondary,
   .menuButton {

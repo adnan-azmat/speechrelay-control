@@ -51,11 +51,7 @@ export default async function RootLayout({
                 dashboardHref="/dashboard"
                 // This origin holds the session cookie, so signing out is a
                 // POST a cross-site request cannot trigger, not a link.
-                signOut={
-                  <form action={signOutToSignIn}>
-                    <button type="submit">Sign out</button>
-                  </form>
-                }
+                signOutAction={signOutToSignIn}
               />
             ) : (
               <AccountSignIn href="/signin" />

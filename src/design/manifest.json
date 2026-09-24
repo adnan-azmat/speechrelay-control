@@ -1,7 +1,7 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "7c1a5a960dcb564f740408f23dcd679c1dccd4b8"
+    "revision": "a08a0c532111d41a1dc00d2461455fe4881e747f"
   },
   "revision": "2026-09-14.1",
   "files": {
@@ -17,8 +17,8 @@
     "ibm-plex-sans-latin-wght-normal.woff2": "e2291e842cf5af167122a22881a740c7f2dda7716f1e8cd76680264f4a859470",
     "icon.svg": "46d3621026297e6e8327d6cd539969d1c786e73bff5f45cf0940178ec2a0137b",
     "opengraph-image.png": "b9449de7dd0beea347da0df9ce894c9eb8f4598229488d7d8507bcf8b16e177b",
-    "site-chrome.module.css": "7a185f9d324a3facd89d50745448a174d70e464431a0f0ad54a4dd58719ceff3",
-    "site-chrome.tsx": "23115b5d4ff767141ffe40c2cc3665af5e5148b42583da364f696cc9e9881a2e",
+    "site-chrome.module.css": "b970c0427c01dda44f5e661efec9408db68bb9bf0a5551e1ffa672bdf1b6c4d7",
+    "site-chrome.tsx": "8231e64b6aa8ac8c44da307b25fd9311fe296e855f36c29912390d11e3505c89",
     "site-menu.tsx": "479c9a6970e53e08face2d5c52ca5058f2d095af0847bbd855aeb15d4a3a0bfe",
     "site-nav.tsx": "69bca4e35635a74fac8122a9c9b5627d6d3a2d27a2e766c42e1081abbe66609a",
     "sites.ts": "1c8e4719a7f287c5c4386329296357c6276741d20b50263f207ac351fc2823d0",
