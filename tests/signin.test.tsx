@@ -105,6 +105,14 @@ describe("sign-in page (#163)", () => {
     expect(accountLabel("Ada", "unknown")).toBe("Signed in as Ada.");
   });
 
+  // #49: nobody agreed to anything at sign-up before this line existed.
+  it("states that continuing is agreement, with working legal links", () => {
+    const html = render(["github"]);
+    expect(html).toMatch(/By continuing you agree to the/);
+    expect(html).toContain('href="https://speechrelay.online/terms"');
+    expect(html).toContain('href="https://speechrelay.online/privacy"');
+  });
+
   it("defaults a missing callback to the dashboard", () => {
     expect(signInCallback(undefined)).toBe("/dashboard");
     expect(signInCallback(["/a", "/b"])).toBe("/dashboard");

@@ -102,9 +102,9 @@ export function SignInView({
         ) : null}
         <p className={styles.small}>
           Signing in for the first time creates a free account with an
-          organization and a project. Read the{" "}
-          <a href="https://speechrelay.online/privacy">Privacy Policy</a> and{" "}
-          <a href="https://speechrelay.online/terms">Terms</a>.
+          organization and a project. By continuing you agree to the{" "}
+          <a href="https://speechrelay.online/terms">Terms</a> and{" "}
+          <a href="https://speechrelay.online/privacy">Privacy Policy</a>.
         </p>
       </section>
       <p className={styles.aside}>
