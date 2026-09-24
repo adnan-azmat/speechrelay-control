@@ -65,11 +65,12 @@ function destination(site: SiteId): Destination {
   return { label: entry.label, href: entry.href, site };
 }
 
-/** The product destinations, in reading order. Dashboard is deliberately not
-    one of them: it is access, and the account slot carries it (#179). Status
-    stays out until it is deployed (#100). */
+/** The product destinations, in reading order. The marketing home is not one
+    of them: the lock-up beside the nav already links it, and a second "Product"
+    link to the same place was noise (owner, 2026-09-24). Dashboard is not one
+    either: it is access, and the account slot carries it (#179). Status stays
+    out until it is deployed (#100). */
 export const DESTINATIONS: readonly Destination[] = [
-  destination("www"),
   { label: "Pricing", href: `${siteHref("www")}/pricing` },
   destination("play"),
   destination("docs"),

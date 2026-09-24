@@ -57,7 +57,7 @@ export function SiteNavList({
 }
 
 /* A destination can be the current page in two different senses, and #179
-   added the second. A surface root (Product, Playground, Docs) is the current
+   added the second. A surface root (Playground, Docs) is the current
    page on its index route and the current item of the set on any other route
    of the same site (#135). Pricing is a page of the marketing site rather than
    a surface root, so it is the current page only when it is exactly the route

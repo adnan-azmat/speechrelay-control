@@ -9,12 +9,35 @@
   margin: 0 auto;
   padding: var(--space-4) 0;
 }
+/* Footer row one: the lock-up at the start, the routes at the end. When the
+   row runs out the routes wrap under the lock-up as one line of their own. */
+.footerMain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+}
+.footerMain .lockup {
+  font-size: var(--text-base);
+}
 /* The surfaces and the access route read as one row, as they do in the
-   header; access wraps under the surfaces when the row runs out. */
+   header. */
 .footerRoutes {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
+}
+/* Row two: the legal pages, smaller and under a rule, so they read as a
+   group of their own rather than as more destinations. */
+.footerLegal {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+}
+.footerLegal .legalList {
+  gap: var(--space-2) var(--space-4);
 }
 .primary {
   display: flex;

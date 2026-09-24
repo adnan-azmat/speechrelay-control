@@ -167,8 +167,12 @@ export function SiteHeader({
 
 /* Every site's footer used to be the word "SpeechRelay" and nothing else, so a
    reader who got to the bottom of the playground or the docs had no way on
-   except the browser's back button (#185). It now carries the same surfaces the
-   header does, which costs nothing and is the second place people look. */
+   except the browser's back button (#185). It carries the same routes as the
+   header, laid out as two rows rather than a stack of loose lines (owner,
+   2026-09-24): the lock-up, which links home, and the routes share the first
+   row; the legal pages sit under a rule in a quieter second row. Below the
+   breakpoint each row wraps on its own, so nothing turns into a column of
+   single links. */
 export function SiteFooter({
   legalLinks,
   current,
@@ -184,20 +188,23 @@ export function SiteFooter({
   return (
     <footer className={styles.footer} data-site-chrome="footer">
       <div className={styles.footerInner}>
-        {current ? (
-          <div className={styles.footerRoutes}>
-            <SiteNav current={current} label="Surfaces" />
-            <nav aria-label="Access">
-              <ul className={styles.navList}>
-                <li>
-                  <a href={access.href}>{access.label}</a>
-                </li>
-              </ul>
-            </nav>
-          </div>
-        ) : null}
+        <div className={styles.footerMain}>
+          <SiteLockup compact />
+          {current ? (
+            <div className={styles.footerRoutes}>
+              <SiteNav current={current} label="Surfaces" />
+              <nav aria-label="Access">
+                <ul className={styles.navList}>
+                  <li>
+                    <a href={access.href}>{access.label}</a>
+                  </li>
+                </ul>
+              </nav>
+            </div>
+          ) : null}
+        </div>
         {legalLinks ? (
-          <nav aria-label="Legal">
+          <nav className={styles.footerLegal} aria-label="Legal">
             <ul className={styles.legalList}>
               {legalLinks.map((link) => (
                 <li key={link.href}>
@@ -207,7 +214,6 @@ export function SiteFooter({
             </ul>
           </nav>
         ) : null}
-        <p>SpeechRelay</p>
       </div>
     </footer>
   );

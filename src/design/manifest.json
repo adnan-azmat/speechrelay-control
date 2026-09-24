@@ -1,7 +1,7 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "a08a0c532111d41a1dc00d2461455fe4881e747f"
+    "revision": "58437d7b4792a0d102754a61039dc6d634fb90e5"
   },
   "revision": "2026-09-14.1",
   "files": {
@@ -17,11 +17,11 @@
     "ibm-plex-sans-latin-wght-normal.woff2": "e2291e842cf5af167122a22881a740c7f2dda7716f1e8cd76680264f4a859470",
     "icon.svg": "46d3621026297e6e8327d6cd539969d1c786e73bff5f45cf0940178ec2a0137b",
     "opengraph-image.png": "b9449de7dd0beea347da0df9ce894c9eb8f4598229488d7d8507bcf8b16e177b",
-    "site-chrome.module.css": "b970c0427c01dda44f5e661efec9408db68bb9bf0a5551e1ffa672bdf1b6c4d7",
-    "site-chrome.tsx": "8231e64b6aa8ac8c44da307b25fd9311fe296e855f36c29912390d11e3505c89",
+    "site-chrome.module.css": "386063c01411218a8d7c00dbca3397888d83b63a4a85193c09b5bc2b6cb37398",
+    "site-chrome.tsx": "1e3c500cf36d2a3fd07e5b3b3bdd566cc8c84378f5d11eecce65196843bc4bd9",
     "site-menu.tsx": "479c9a6970e53e08face2d5c52ca5058f2d095af0847bbd855aeb15d4a3a0bfe",
-    "site-nav.tsx": "69bca4e35635a74fac8122a9c9b5627d6d3a2d27a2e766c42e1081abbe66609a",
-    "sites.ts": "1c8e4719a7f287c5c4386329296357c6276741d20b50263f207ac351fc2823d0",
+    "site-nav.tsx": "cf0923925834742788995582d186519535cc1d89cfd5fa9d8185ca078085b2c8",
+    "sites.ts": "cd7151bb2295ac81e3ca82a7e3fc75dec1bc182b0c08ffa08ae2ac49141545e8",
     "social.ts": "9393d9b9e1ef07560af467ba236c1b22bc834c5182f38dfe4fbb78cb66289a2b",
     "source-serif-4-latin-wght-normal.woff2": "c1df4596be5029233ed2afbb8b2f6ea20784b3fb1aa5d6b5c6519ccd85eb3dfb",
     "tokens.css": "db9f151b2d5cde5c6b5df6391abe3734b185d3bfcd67db270ee7ad17a23dde84",
