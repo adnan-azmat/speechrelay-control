@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { TableClient } from "@azure/data-tables";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { assertTableConnectionString, getKeyStore } from "@/lib/keystore";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   delete process.env.KEYSTORE_BACKEND;
   delete process.env.KEYSTORE_TABLE_ENDPOINT;
   delete process.env.KEYSTORE_TABLE_NAME;
@@ -31,10 +33,14 @@ describe("Azure Table keystore configuration", () => {
     ).toThrow(/KEYSTORE_TABLE_ENDPOINT/);
   });
 
-  it("includes the Azure SDK reason for an unusable connection string", () => {
-    expect(() =>
-      assertTableConnectionString("AccountName=x;AccountKey=abc"),
-    ).toThrow(/Invalid TableEndpoint/);
+  it("never quotes the SDK, even a fragment shorter than 8 characters", () => {
+    vi.spyOn(TableClient, "fromConnectionString").mockImplementation(() => {
+      throw new TypeError("Invalid URL: s3cr7");
+    });
+    const probe = () =>
+      assertTableConnectionString("TableEndpoint=s3cr7;AccountKey=abc");
+    expect(probe).toThrow(/KEYSTORE_TABLE_ENDPOINT is not a usable/);
+    expect(probe).not.toThrow(/s3cr7/);
   });
 
   it.each([

@@ -21,20 +21,11 @@ export function assertTableConnectionString(value: string): void {
 
   try {
     TableClient.fromConnectionString(value, "probe");
-  } catch (error) {
-    const sdkMessage = error instanceof Error ? error.message : String(error);
-    const sdkMessageContainsInput =
-      sdkMessage.includes(value) ||
-      Array.from({ length: Math.max(0, value.length - 7) }, (_, index) =>
-        value.slice(index, index + 8),
-      ).some((substring) => sdkMessage.includes(substring));
-    const message =
-      "KEYSTORE_TABLE_ENDPOINT is not a usable Azure Table connection string; expected AccountName= or TableEndpoint=, and AccountKey= or SharedAccessSignature=.";
-
+  } catch {
+    // The value holds a credential and the SDK's message may quote any piece
+    // of it, however short, so the reason is fixed text and nothing else.
     throw new Error(
-      sdkMessageContainsInput
-        ? message
-        : `${message} SDK reason: ${sdkMessage}`,
+      "KEYSTORE_TABLE_ENDPOINT is not a usable Azure Table connection string; expected AccountName= or TableEndpoint=, and AccountKey= or SharedAccessSignature=.",
     );
   }
 }
