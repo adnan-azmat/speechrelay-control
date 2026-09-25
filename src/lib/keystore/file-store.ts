@@ -1,7 +1,7 @@
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
-import type { KeyRecord, KeyStore } from "./record";
+import { guarded, type KeyRecord, type KeyStore } from "./record";
 
 /**
  * Single-process, dev and test only. This mutex does not coordinate across
@@ -13,7 +13,7 @@ export class FileKeyStore implements KeyStore {
   constructor(private readonly path: string) {}
 
   async put(record: KeyRecord): Promise<void> {
-    await this.mutate(async () => {
+    await this.mutate("put", async () => {
       const records = await this.read();
       const found = records.findIndex((item) => item.key_id === record.key_id);
       if (found >= 0) records[found] = record;
@@ -23,7 +23,7 @@ export class FileKeyStore implements KeyStore {
   }
 
   async revoke(keyId: string, revokedAt: string): Promise<void> {
-    await this.mutate(async () => {
+    await this.mutate("revoke", async () => {
       const records = await this.read();
       const record = records.find((item) => item.key_id === keyId);
       if (!record || record.revoked_at) return;
@@ -32,14 +32,18 @@ export class FileKeyStore implements KeyStore {
     });
   }
 
+  // A JSON parse error quotes the text it failed on, which is the records.
   async list(): Promise<KeyRecord[]> {
-    return this.read();
+    return guarded("list", () => this.read());
   }
 
-  private async mutate(operation: () => Promise<void>): Promise<void> {
+  private async mutate(
+    name: "put" | "revoke",
+    operation: () => Promise<void>,
+  ): Promise<void> {
     const next = this.mutations.then(operation, operation);
     this.mutations = next.catch(() => undefined);
-    await next;
+    await guarded(name, () => next);
   }
 
   private async read(): Promise<KeyRecord[]> {

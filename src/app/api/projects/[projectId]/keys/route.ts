@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { accountDeletions, apiKeys, users } from "@/db/schema";
 import { memberProject } from "@/lib/routes";
+import { classifyFailure } from "@/lib/errors";
 import { error } from "@/lib/http";
 import {
   digest,
@@ -116,6 +117,9 @@ export async function POST(
     if (cause instanceof AccountDeletionInProgress) {
       return error("account_deleting", "This account is being deleted.", 409);
     }
+    // The failure may be the insert or the put; neither message is logged,
+    // because the put's can echo the record and the insert's its values.
+    console.error("api_key_issue_failed", classifyFailure(cause));
     return error("projection_failed", "Unable to issue key", 500);
   }
   return Response.json(

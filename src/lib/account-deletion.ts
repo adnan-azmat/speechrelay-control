@@ -18,6 +18,7 @@ import {
   contentBlobClientFromEnv,
   type ContentBlobClient,
 } from "@/lib/content-blob";
+import { classifyFailure } from "@/lib/errors";
 import { formatTimestamp, getKeyStore } from "@/lib/keystore";
 import {
   LATE_UPLOAD_GRACE_MS,
@@ -86,9 +87,7 @@ export async function requestAccountDeletion(
   try {
     await revokeKeys(scope.apiKeyIds, scope.apiKeyRows, now);
   } catch (cause) {
-    console.error(
-      `account_delete.revoke_failed error=${cause instanceof Error ? cause.name : "unknown"}`,
-    );
+    console.error("account_delete.revoke_failed", classifyFailure(cause));
     return { status: "pending" };
   }
 

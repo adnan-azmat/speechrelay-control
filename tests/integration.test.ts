@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -23,6 +23,9 @@ import {
 } from "@/app/api/projects/[projectId]/keys/route";
 import { POST as revoke } from "@/app/api/keys/[keyId]/revoke/route";
 import { createUser } from "@/lib/auth/provision";
+import * as keyStore from "@/lib/keystore";
+import { TableKeyStore } from "@/lib/keystore/table-store";
+import { offlineTableClient, tableError } from "./helpers/table-transport";
 const run = promisify(execFile);
 afterEach(() => {
   delete process.env.API_ACCESS_PLAN_CODES;
@@ -309,6 +312,76 @@ describe("migrations and routes", () => {
     expect(await db.select().from(memberships)).toEqual([]);
     expect(await db.select().from(projects)).toEqual([]);
     expect(await db.select().from(apiKeys)).toEqual([]);
+  });
+});
+describe("key-store failure logs (#217)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // The Table service echoes a rejected entity; none of it may be logged.
+  const echoed = { salt: "5e".repeat(16), digest: "d1".repeat(32) };
+  function rejectingStore() {
+    vi.spyOn(keyStore, "getKeyStore").mockResolvedValue(
+      new TableKeyStore(
+        offlineTableClient(() => ({
+          status: 400,
+          body: tableError("InvalidInput", JSON.stringify(echoed)),
+        })).client,
+      ),
+    );
+    return vi.spyOn(console, "error").mockImplementation(() => {});
+  }
+  const leaked = (text: string) =>
+    Object.entries(echoed)
+      .filter(([, value]) => text.includes(value))
+      .map(([name]) => name);
+
+  it("issuance logs the class and keeps no key", async () => {
+    const { db, project } = await seed();
+    const logged = rejectingStore();
+    const response = (await issue(
+      req("http://x", { method: "POST", body: JSON.stringify({ label: "k" }) }),
+      { params: Promise.resolve({ projectId: project.id }) },
+    )) as Response;
+    const body = await response.text();
+
+    expect(response.status).toBe(500);
+    expect(logged.mock.calls).toEqual([
+      ["api_key_issue_failed", { class: "rejected", status: 400 }],
+    ]);
+    expect(leaked(JSON.stringify(logged.mock.calls) + body)).toEqual([]);
+    expect(await db.select().from(apiKeys)).toEqual([]);
+  });
+
+  it("revocation logs the class and leaves the key active", async () => {
+    const { db, project } = await seed();
+    const keyId = "b".repeat(16);
+    await db.insert(apiKeys).values({
+      keyId,
+      projectId: project.id,
+      label: "k",
+      salt: "00".repeat(16),
+      digest: "11".repeat(32),
+      createdAt: new Date(),
+      createdByUserId: "u1",
+    });
+    const logged = rejectingStore();
+    const response = (await revoke(req("http://x", { method: "POST" }), {
+      params: Promise.resolve({ keyId }),
+    })) as Response;
+    const body = await response.text();
+
+    expect(response.status).toBe(500);
+    expect(JSON.parse(body)).toEqual({
+      error: { code: "projection_failed", message: "Unable to revoke key" },
+    });
+    expect(logged.mock.calls).toEqual([
+      ["api_key_revoke_failed", { class: "rejected", status: 400 }],
+    ]);
+    expect(leaked(JSON.stringify(logged.mock.calls) + body)).toEqual([]);
+    const [row] = await db.select().from(apiKeys);
+    expect(row?.revokedAt).toBeNull();
   });
 });
 describe("first-login provisioning", () => {

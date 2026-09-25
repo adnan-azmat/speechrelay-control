@@ -112,16 +112,37 @@ function sqlClass(code: string): FailureClass {
   return "database_error";
 }
 
-export function classifyFailure(error: unknown): {
-  class: FailureClass;
-  status?: number;
-} {
+export type ClassifiedFailure = { class: FailureClass; status?: number };
+
+/**
+ * What a key-store backend throws instead of its own error (#217). An Azure
+ * Table error keeps the request and the response body, which can echo the
+ * entity, and a JSON parse error quotes the file it read; either can hold a
+ * record's salt, digest, project and label. Anything that logs or rethrows this
+ * one — including Next's handler for an uncaught error — sees only the
+ * operation, the class and the status. The original error is not kept, not
+ * even as `cause`.
+ */
+export class KeyStoreError extends Error {
+  constructor(
+    readonly operation: "put" | "revoke" | "list",
+    readonly failure: ClassifiedFailure,
+  ) {
+    super(
+      `key store ${operation} failed: ${failure.class}${failure.status ? ` ${failure.status}` : ""}`,
+    );
+    this.name = "KeyStoreError";
+  }
+}
+
+export function classifyFailure(error: unknown): ClassifiedFailure {
   // Drizzle wraps the driver's error in `cause`, so follow a short chain.
   let current = error;
   for (let depth = 0; depth < 4; depth += 1) {
     if (typeof current !== "object" || current === null) break;
     let statusCode: unknown, code: unknown, cause: unknown;
     try {
+      if (current instanceof KeyStoreError) return current.failure;
       ({ statusCode, code, cause } = current as Record<string, unknown>);
     } catch {
       // A throwing getter must not turn the log line into a second failure.
