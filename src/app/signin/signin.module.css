@@ -20,6 +20,7 @@
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
+  text-align: center;
 }
 
 .panel > * {
@@ -108,4 +109,12 @@
 .aside {
   margin: 0;
   color: var(--color-muted);
+  text-align: center;
+}
+
+/* The panel keeps its full width and its short-measure contents sit centred in
+   it (owner, 2026-09-25). This rule is last so it wins over each child's own
+   margin shorthand. */
+.panel > * {
+  margin-inline: auto;
 }
