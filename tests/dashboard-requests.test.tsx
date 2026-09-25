@@ -339,6 +339,15 @@ describe("history panel", () => {
     expect(html).not.toContain("No sessions stored yet");
   });
 
+  it("renders the start time zone-free on the server so hydration matches", () => {
+    // The first page is server-rendered; a label formatted in the server's
+    // zone differed from the reader's and threw React error #418 in production.
+    const html = render([row], "complete", { status: "complete", inserted: 0 });
+    expect(html).toMatch(
+      /<time id="[^"]+" dateTime="2026-09-19T00:00:00.000Z">2026-09-19T00:00:00.000Z<\/time>/,
+    );
+  });
+
   it("lists each session as one row whose actions name their session (#224)", () => {
     const html = render([row], "complete", { status: "complete", inserted: 0 });
     // A table squeezed the actions into a ~390px-tall row at 375px.

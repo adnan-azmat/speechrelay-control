@@ -8,7 +8,7 @@ import { localDateTime } from "@/lib/dashboard/presentation";
  * the ISO value is what the server and the first client render both show; the
  * effect then replaces it, which keeps hydration identical on both sides.
  */
-export function LocalTime({ value }: { value: string }) {
+export function LocalTime({ value, id }: { value: string; id?: string }) {
   const [label, setLabel] = useState(value);
   useEffect(() => {
     let active = true;
@@ -21,5 +21,9 @@ export function LocalTime({ value }: { value: string }) {
       active = false;
     };
   }, [value]);
-  return <time dateTime={value}>{label}</time>;
+  return (
+    <time id={id} dateTime={value}>
+      {label}
+    </time>
+  );
 }

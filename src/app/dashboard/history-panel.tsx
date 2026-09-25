@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { modeLabel } from "@/lib/dashboard/presentation";
 import type { RetentionSeconds } from "@/lib/retention";
 import styles from "./dashboard.module.css";
+import { LocalTime } from "./local-time";
 import {
   deleteStoredSession,
   loadHistory,
@@ -46,20 +47,6 @@ function syncNotice(
     text: "Stored sessions could not be checked just now, so recent sessions may be missing from this list.",
     confirmedEmpty: false,
   };
-}
-
-function localDateTime(value: string | Date) {
-  const date = new Date(value);
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const label = new Intl.DateTimeFormat(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  }).format(date);
-  return `${label} (${timeZone})`;
 }
 
 function retentionLabel(seconds: RetentionSeconds) {
@@ -304,9 +291,7 @@ export function HistoryPanel({
                   href={`/dashboard/sessions/${encodeURIComponent(id)}`}
                   className={styles.sessionLink}
                 >
-                  <time id={startedId} dateTime={session.started_at}>
-                    {localDateTime(session.started_at)}
-                  </time>
+                  <LocalTime id={startedId} value={session.started_at} />
                 </Link>
                 <dl className={styles.keyFacts}>
                   <div>
