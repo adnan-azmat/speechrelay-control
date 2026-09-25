@@ -22,10 +22,13 @@ export function proxy(request: NextRequest) {
   if (!allowed && request.headers.has("authorization"))
     console.warn("test_login.refused");
   const { pathname } = request.nextUrl;
-  if (pathname === PUBLIC_PATH)
-    return allowed
-      ? NextResponse.rewrite(new URL(HANDLER_PATH, request.url))
-      : NextResponse.next();
+  if (pathname === PUBLIC_PATH) {
+    if (!allowed) return NextResponse.next();
+    // The query names which test user (#244), so the rewrite keeps it.
+    const handler = new URL(HANDLER_PATH, request.url);
+    handler.search = request.nextUrl.search;
+    return NextResponse.rewrite(handler);
+  }
   return allowed
     ? NextResponse.next()
     : NextResponse.rewrite(new URL(PUBLIC_PATH, request.url));

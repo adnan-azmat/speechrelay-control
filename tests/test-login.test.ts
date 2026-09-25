@@ -3,7 +3,11 @@ import { eq } from "drizzle-orm";
 import { accounts, memberships, sessions, users } from "@/db/schema";
 import { GET, POST } from "@/app/api/test-login/session/route";
 import { lookupSessionUser } from "@/lib/auth/session";
-import { TEST_USER, withFixedTestSessions } from "@/lib/auth/test-login";
+import {
+  LIMITED_TEST_USER,
+  TEST_USER,
+  withFixedTestSessions,
+} from "@/lib/auth/test-login";
 import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
 import { NextRequest } from "next/server";
 import { proxy } from "@/proxy";
@@ -16,8 +20,9 @@ const NOT_FOUND = { digest: "NEXT_HTTP_ERROR_FALLBACK;404" };
 function request(
   headers: Record<string, string> = {},
   ip = "203.0.113.20",
+  query = "",
 ): Request {
-  return new Request(`${ORIGIN}/api/test-login/session`, {
+  return new Request(`${ORIGIN}/api/test-login/session${query}`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${SECRET}`,
@@ -139,6 +144,52 @@ describe("test-only login", () => {
     });
   });
 
+  it("signs in the limited user as its own identity, beside the first", async () => {
+    const { db } = await freshDb();
+    const first = cookieToken(await POST(request()));
+    const limited = cookieToken(
+      await POST(request({}, undefined, "?user=limited")),
+    );
+
+    expect(await lookupSessionUser(first)).toMatchObject({ id: TEST_USER.id });
+    expect(await lookupSessionUser(limited)).toMatchObject({
+      id: LIMITED_TEST_USER.id,
+      email: LIMITED_TEST_USER.email,
+    });
+    // Its own ledger identity is what keeps it off the unlimited allowlist.
+    expect(await resolvePlaygroundAccount(db, LIMITED_TEST_USER.id)).toEqual({
+      provider: LIMITED_TEST_USER.provider,
+      providerAccountId: LIMITED_TEST_USER.providerAccountId,
+    });
+    const update = vi.fn(async () => null);
+    await withFixedTestSessions({ updateSession: update }).updateSession!({
+      sessionToken: limited,
+      expires: new Date(Date.now() + 30 * 86_400_000),
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown test user without creating anything", async () => {
+    const { db } = await freshDb();
+    for (const query of ["?user=owner", "?user=", "?user=test-login-user"])
+      expect((await POST(request({}, undefined, query))).status).toBe(400);
+    expect(await db.select().from(users)).toEqual([]);
+  });
+
+  it("refuses the limited user once it shares a linked account's provider", async () => {
+    const { db } = await freshDb();
+    await POST(request({}, undefined, "?user=limited"));
+    await db.insert(accounts).values({
+      userId: LIMITED_TEST_USER.id,
+      type: "oauth",
+      provider: LIMITED_TEST_USER.provider,
+      providerAccountId: "someone-else",
+    });
+    await expect(POST(request({}, undefined, "?user=limited"))).rejects.toThrow(
+      "not isolated",
+    );
+  });
+
   it("refuses when the test user has gained another linked account", async () => {
     const { db } = await freshDb();
     await POST(request());
@@ -177,6 +228,9 @@ describe("test-only login proxy", () => {
 
   it("routes only a request with the secret to the handler", () => {
     expect(call("/api/test-login")).toBe(`${ORIGIN}/api/test-login/session`);
+    expect(call("/api/test-login?user=limited")).toBe(
+      `${ORIGIN}/api/test-login/session?user=limited`,
+    );
     // No rewrite: the request falls through to the genuine 404.
     expect(call("/api/test-login", "Bearer wrong")).toBeNull();
     expect(call("/api/test-login/session", "Bearer wrong")).toBe(

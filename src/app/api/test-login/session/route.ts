@@ -5,6 +5,7 @@ import {
   secretMatches,
   TEST_SESSION_SECONDS,
   testLoginSecret,
+  testUserFor,
 } from "@/lib/auth/test-login";
 import { error } from "@/lib/http";
 import { requestOriginFailure } from "@/lib/request-origin";
@@ -41,7 +42,10 @@ export async function POST(request: Request) {
   const refused = requestOriginFailure(request);
   if (refused) return refused;
 
-  const { sessionToken, expires } = await createTestSession();
+  const user = testUserFor(new URL(request.url).searchParams.get("user"));
+  if (!user) return error("validation", "Unknown test user", 400);
+
+  const { sessionToken, expires } = await createTestSession(user);
   console.info("test_login.session_created");
 
   // The same cookie Auth.js sets, so pages and routes read this session the

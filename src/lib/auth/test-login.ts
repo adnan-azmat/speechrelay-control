@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Adapter } from "next-auth/adapters";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, or } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { accounts, sessions, users } from "@/db/schema";
 import { provisionUser } from "./provision";
@@ -8,22 +8,51 @@ import { provisionUser } from "./provision";
 /*
  * A test-only sign-in for agents' signed-in checks on production (#238, owner
  * decision 2026-09-24). It is off unless TEST_LOGIN_SECRET is set, and it can
- * only ever sign in the one user below.
+ * only ever sign in one of the fixed users below.
  *
- * The user is found by a fixed id, never by email, so no request value can
- * choose whose session is created. Its email is on the reserved `.invalid`
- * domain, which no OAuth provider can verify, and its only linked account uses
- * a provider Auth.js does not know, so neither this route nor an OAuth sign-in
- * can join the test identity to a real person's account. The linked account
- * also gives it its own playground ledger row (`resolvePlaygroundAccount`).
+ * Each user is found by a fixed id, never by email, so no request value can
+ * choose whose session is created; a request only picks one of these two. Their
+ * emails are on the reserved `.invalid` domain, which no OAuth provider can
+ * verify, and each one's only linked account uses a provider Auth.js does not
+ * know, so neither this route nor an OAuth sign-in can join a test identity to
+ * a real person's account. The linked account also gives each its own
+ * playground ledger row (`resolvePlaygroundAccount`).
  */
+export type TestUser = {
+  id: string;
+  email: string;
+  name: string;
+  provider: string;
+  providerAccountId: string;
+};
+
 export const TEST_USER = {
   id: "test-login-user",
   email: "test-login@speechrelay.invalid",
   name: "Test user",
   provider: "test-login",
   providerAccountId: "test-login-user",
-} as const;
+} as const satisfies TestUser;
+
+// The first user is on PLAYGROUND_UNLIMITED_ACCOUNTS, so its tokens carry no
+// quota. This one must never be added there: it exists so allowance limits
+// can be checked live (#244, owner decision 2026-09-25).
+export const LIMITED_TEST_USER = {
+  id: "test-login-limited",
+  email: "test-login-limited@speechrelay.invalid",
+  name: "Limited test user",
+  provider: "test-login",
+  providerAccountId: "test-login-limited",
+} as const satisfies TestUser;
+
+const TEST_USER_IDS = new Set<string>([TEST_USER.id, LIMITED_TEST_USER.id]);
+
+/** The user a `?user=` value names: none is the first user, "limited" the second. */
+export function testUserFor(selector: string | null): TestUser | null {
+  if (selector === null) return TEST_USER;
+  if (selector === "limited") return LIMITED_TEST_USER;
+  return null;
+}
 
 // Short enough that a leaked cookie is soon useless, long enough for one
 // checklist run with the fleet up.
@@ -52,37 +81,40 @@ function digest(value: string): Buffer {
 
 /**
  * Creates the test user on first use and returns a fresh session token. Each
- * call deletes the test user's earlier sessions, so at most one is ever live.
+ * call deletes that user's earlier sessions, so at most one per user is live.
  */
-export async function createTestSession(now = new Date()) {
+export async function createTestSession(user: TestUser, now = new Date()) {
   const db = getDb();
   await db
     .insert(users)
-    .values({ id: TEST_USER.id, email: TEST_USER.email, name: TEST_USER.name })
+    .values({ id: user.id, email: user.email, name: user.name })
     .onConflictDoNothing({ target: users.id });
   await db
     .insert(accounts)
     .values({
-      userId: TEST_USER.id,
+      userId: user.id,
       type: "oauth",
-      provider: TEST_USER.provider,
-      providerAccountId: TEST_USER.providerAccountId,
+      provider: user.provider,
+      providerAccountId: user.providerAccountId,
     })
     .onConflictDoNothing();
 
   // Refuse rather than sign in if the row with this id is not the test user
   // or has gained any other linked account.
-  const [user] = await db
+  const [row] = await db
     .select({ email: users.email })
     .from(users)
-    .where(eq(users.id, TEST_USER.id));
+    .where(eq(users.id, user.id));
   const [other] = await db
     .select({ provider: accounts.provider })
     .from(accounts)
     .where(
       and(
-        eq(accounts.userId, TEST_USER.id),
-        ne(accounts.provider, TEST_USER.provider),
+        eq(accounts.userId, user.id),
+        or(
+          ne(accounts.provider, user.provider),
+          ne(accounts.providerAccountId, user.providerAccountId),
+        ),
       ),
     )
     .limit(1);
@@ -91,22 +123,22 @@ export async function createTestSession(now = new Date()) {
     .from(accounts)
     .where(
       and(
-        eq(accounts.provider, TEST_USER.provider),
-        eq(accounts.providerAccountId, TEST_USER.providerAccountId),
+        eq(accounts.provider, user.provider),
+        eq(accounts.providerAccountId, user.providerAccountId),
       ),
     );
-  if (user?.email !== TEST_USER.email || other || own?.userId !== TEST_USER.id)
+  if (row?.email !== user.email || other || own?.userId !== user.id)
     throw new Error("test user is not isolated");
 
-  await provisionUser({ id: TEST_USER.id, email: TEST_USER.email });
+  await provisionUser({ id: user.id, email: user.email });
 
   const sessionToken = randomBytes(32).toString("hex");
   const expires = new Date(now.getTime() + TEST_SESSION_SECONDS * 1000);
   await db.transaction(async (tx) => {
-    await tx.delete(sessions).where(eq(sessions.userId, TEST_USER.id));
+    await tx.delete(sessions).where(eq(sessions.userId, user.id));
     await tx
       .insert(sessions)
-      .values({ sessionToken, userId: TEST_USER.id, expires });
+      .values({ sessionToken, userId: user.id, expires });
   });
   return { sessionToken, expires };
 }
@@ -127,7 +159,7 @@ export function withFixedTestSessions(adapter: Adapter): Adapter {
         .select({ userId: sessions.userId })
         .from(sessions)
         .where(eq(sessions.sessionToken, session.sessionToken));
-      if (row?.userId === TEST_USER.id) return null;
+      if (row && TEST_USER_IDS.has(row.userId)) return null;
       return update(session);
     },
   };
