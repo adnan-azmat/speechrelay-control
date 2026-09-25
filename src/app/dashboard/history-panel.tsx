@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { modeLabel } from "@/lib/dashboard/presentation";
-import type { RetentionSeconds } from "@/lib/retention";
+import {
+  durationLabel,
+  modeLabel,
+  retentionLabel,
+} from "@/lib/dashboard/presentation";
 import styles from "./dashboard.module.css";
 import { LocalTime } from "./local-time";
 import {
@@ -47,10 +50,6 @@ function syncNotice(
     text: "Stored sessions could not be checked just now, so recent sessions may be missing from this list.",
     confirmedEmpty: false,
   };
-}
-
-function retentionLabel(seconds: RetentionSeconds) {
-  return seconds === 0 ? "Off" : `${seconds / 86400} days`;
 }
 
 type Transcript = {
@@ -300,7 +299,7 @@ export function HistoryPanel({
                   </div>
                   <div>
                     <dt>Audio</dt>
-                    <dd>{session.audio_seconds} seconds</dd>
+                    <dd>{durationLabel(session.audio_seconds)}</dd>
                   </div>
                   <div>
                     <dt>Retention</dt>

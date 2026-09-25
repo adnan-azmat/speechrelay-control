@@ -348,6 +348,16 @@ describe("history panel", () => {
     );
   });
 
+  it("rounds a stored audio length for reading", () => {
+    // Production stores the worker's exact figure, e.g. 28.211375 seconds.
+    const html = render([{ ...row, audio_seconds: 28.211375 }], "complete", {
+      status: "complete",
+      inserted: 0,
+    });
+    expect(html).toContain("28 seconds");
+    expect(html).not.toContain("28.211375");
+  });
+
   it("lists each session as one row whose actions name their session (#224)", () => {
     const html = render([row], "complete", { status: "complete", inserted: 0 });
     // A table squeezed the actions into a ~390px-tall row at 375px.
