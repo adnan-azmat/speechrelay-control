@@ -15,6 +15,7 @@ import {
   type DirectoryEntry,
 } from "@/lib/content-blob";
 import {
+  LATE_UPLOAD_GRACE_MS,
   contentOwners,
   recordOwnerDeletion,
   retryDeletionsBounded,
@@ -207,18 +208,25 @@ function logSyncError(event: string, cause: unknown) {
  * Progress rows never grant access; they are only joined.
  */
 function ownersSql(scope: Scope) {
+  // `uploads_until` is when a grant's content can no longer arrive: its token
+  // has expired and the late-upload grace has passed. API projects have none.
   return sql`
-    with owners(owner_kind, owner_id) as (
-      select 'playground'::text, g.key_id from playground_grants g
+    with owners(owner_kind, owner_id, granted_at, uploads_until) as (
+      select 'playground'::text, g.key_id, g.granted_at,
+        coalesce(g.expires_at, g.granted_at)
+          + make_interval(secs => ${LATE_UPLOAD_GRACE_MS / 1000})
+      from playground_grants g
       where g.provider = ${scope.account?.provider ?? null}
         and g.provider_account_id = ${scope.account?.providerAccountId ?? null}
         and g.granted_at >= ${scope.grantCutoff}
       union all
-      select 'api'::text, pr.id::text from projects pr
+      select 'api'::text, pr.id::text, null::timestamptz, null::timestamptz
+      from projects pr
       join memberships m on m.organization_id = pr.organization_id
         and m.user_id = ${scope.userId}
     ), keys as (
-      select o.owner_kind, o.owner_id, t.tier from owners o
+      select o.owner_kind, o.owner_id, o.granted_at, o.uploads_until, t.tier
+      from owners o
       cross join (values ('7d'), ('30d'), ('90d')) t(tier)
       where not exists (select 1 from content_deletions d
         where d.owner = o.owner_id and d.session_id = '')
@@ -244,21 +252,32 @@ function toKey(scope: Scope, row: KeyRow): ScanKey {
 }
 
 /**
- * Keys with work that may start now, least recently served first, so a key
- * that keeps failing cannot hold back the owners and tiers after it.
+ * Keys with work that may start now. Keys that may have gained content since
+ * they were last listed come first, newest grant first: a new session is
+ * always under a recent grant, and every token is a new owner with three
+ * tiers, so behind every older owner it took several history loads to be
+ * reached (#243). Every other key follows least recently served first, so a
+ * key that keeps failing cannot hold back the owners and tiers after it. The
+ * cooldown keeps the fresh keys from monopolising requests.
  */
 async function nextDueKey(db: Db, scope: Scope) {
-  const result = (await db.execute(sql`${ownersSql(scope)}
-    select k.owner_kind, k.owner_id, k.tier from keys k ${progressJoin(scope)}
-    where p.owner_id is null
-      or ((p.lease_until is null or p.lease_until <= clock_timestamp())
-        and (p.next_scan_at <= clock_timestamp()
-          or exists (select 1 from content_scan_retry r
-            where r.purpose = p.purpose and r.storage_identity = p.storage_identity
-              and r.owner_kind = p.owner_kind and r.owner_id = p.owner_id
-              and r.tier = p.tier and r.next_attempt_at <= clock_timestamp())))
-    order by p.last_served_at nulls first, k.owner_kind,
-      k.owner_id collate "C", k.tier
+  const result = (await db.execute(sql`${ownersSql(scope)},
+    due as (
+      select k.owner_kind, k.owner_id, k.tier, k.granted_at, p.last_served_at,
+        coalesce(p.last_served_at is null
+          or p.last_served_at < k.uploads_until, false) as fresh
+      from keys k ${progressJoin(scope)}
+      where p.owner_id is null
+        or ((p.lease_until is null or p.lease_until <= clock_timestamp())
+          and (p.next_scan_at <= clock_timestamp()
+            or exists (select 1 from content_scan_retry r
+              where r.purpose = p.purpose and r.storage_identity = p.storage_identity
+                and r.owner_kind = p.owner_kind and r.owner_id = p.owner_id
+                and r.tier = p.tier and r.next_attempt_at <= clock_timestamp())))
+    )
+    select owner_kind, owner_id, tier from due
+    order by fresh desc, case when fresh then granted_at end desc nulls last,
+      last_served_at nulls first, owner_kind, owner_id collate "C", tier
     limit 1`)) as { rows: KeyRow[] };
   const [row] = result.rows;
   return row ? toKey(scope, row) : null;

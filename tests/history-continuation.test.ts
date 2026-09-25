@@ -786,4 +786,53 @@ describe("history continuation (#215)", () => {
       inserted: 0,
     });
   });
+
+  it("10. one history load finds a new session behind many older grants (#243)", async () => {
+    const { db, store } = await seed();
+    // PGlite's clock is the faked Date; each request is stamped a second
+    // later, as real ones are, so least-recently-served order is meaningful.
+    let clock = NOW.valueOf();
+    const request = async () => {
+      clock += 1000;
+      vi.setSystemTime(clock);
+      return sync(store);
+    };
+    // Every playground token is its own owner with three tiers. Seven earlier
+    // grants past their upload window give 21 keys, more than one request's
+    // nine listing pages.
+    const older = Array.from({ length: 7 }, (_, index) => `key-old-${index}`);
+    await db.insert(playgroundGrants).values(
+      older.map((keyId) => ({
+        keyId,
+        provider: "github",
+        providerAccountId: "account-user-a",
+        grantedAt: sql`clock_timestamp() - interval '3 days'`,
+        expiresAt: sql`clock_timestamp() - interval '3 days'`,
+      })),
+    );
+    for (const keyId of older)
+      store.put(
+        `content/v1/7d/${keyId}/${keyId}-s/`,
+        manifest(`${keyId}-s`, keyId),
+      );
+    for (let requests = 0; (await request()).status !== "complete"; requests++)
+      expect(requests).toBeLessThan(10);
+
+    // The new grant is listed while its session is still uploading, so it has
+    // been served more recently than most older keys when the upload lands.
+    await db.insert(playgroundGrants).values({
+      keyId: "key-new",
+      provider: "github",
+      providerAccountId: "account-user-a",
+      grantedAt: sql`clock_timestamp()`,
+      expiresAt: sql`clock_timestamp() + interval '10 minutes'`,
+    });
+    await makeDue(db);
+    await request();
+    store.put("content/v1/7d/key-new/fresh/", manifest("fresh", "key-new"));
+    await makeDue(db);
+
+    expect(await request()).toMatchObject({ inserted: 1 });
+    expect(await stored(db)).toContain("fresh");
+  });
 });
