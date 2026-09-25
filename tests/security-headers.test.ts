@@ -1,5 +1,7 @@
+import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
 import nextConfig from "../next.config";
+import { proxy } from "@/proxy";
 import { siteHref } from "@/design/sites";
 
 // The header rules are the whole product of #125 and #160; assert on the config
@@ -54,15 +56,43 @@ describe("security response headers (#125)", () => {
     expect(csp).not.toContain("unsafe-eval");
   });
 
-  it("ships the strict script policy as report-only while no nonce exists", async () => {
-    const csp = valueOf(
-      await headerRules(),
-      "Content-Security-Policy-Report-Only",
-    );
-    expect(csp).toContain("default-src 'self'");
-    expect(csp).toContain("script-src 'self'");
-    expect(scriptDirective(csp)).not.toContain("unsafe-inline");
-    expect(scriptDirective(csp)).not.toContain("unsafe-eval");
+  it("sends no report-only policy, since the strict one is enforced (#228)", async () => {
+    expect(
+      valueOf(await headerRules(), "Content-Security-Policy-Report-Only"),
+    ).toBeUndefined();
+  });
+});
+
+// The proxy serves every page with the strict policy and a fresh nonce; Next
+// reads it from the request header and puts the nonce on its scripts (#228).
+describe("the strict page policy (#228)", () => {
+  const page = () =>
+    proxy(new NextRequest("https://app.example.test/dashboard"));
+
+  it("gives each page request its own script nonce", () => {
+    const first = page();
+    const policy = first.headers.get("content-security-policy") ?? "";
+    const script = scriptDirective(policy);
+
+    expect(script).toMatch(/^script-src 'self' 'nonce-[A-Za-z0-9+/]{22}=='$/);
+    expect(policy).toContain("default-src 'self'");
+    expect(policy).toContain("frame-ancestors 'none'");
+    // Next renders from the request's copy of the policy.
+    expect(
+      first.headers.get("x-middleware-request-content-security-policy"),
+    ).toBe(policy);
+    expect(
+      scriptDirective(page().headers.get("content-security-policy") ?? ""),
+    ).not.toBe(script);
+  });
+
+  it("keeps the form-action targets of the header", async () => {
+    const header = valueOf(await headerRules(), "Content-Security-Policy");
+    const formAction = (csp: string | undefined) =>
+      csp?.split("; ").find((part) => part.startsWith("form-action"));
+    expect(
+      formAction(page().headers.get("content-security-policy") ?? ""),
+    ).toBe(formAction(header));
   });
 });
 

@@ -80,3 +80,10 @@ It rewrites the file every time the dev server starts (`node_modules/next/dist/s
 
 **Auth.js extends any database session shorter than its 30-day maxAge on the first read.**
 2026-09-24 (#238): `@auth/core` updates `expires` once `expires - maxAge + updateAge <= now`, which a one-hour session meets at once. `withFixedTestSessions` keeps the test user's one-hour sessions fixed; any other short session needs the same treatment.
+
+**Every page gets its script nonce from `src/proxy.ts` (#228).** The strict
+CSP (`csp-policy.mjs`) is enforced with a per-request nonce that Next copies
+onto its scripts, which works only because every page here renders on demand.
+A page made static (`○` in the build's route table), or a path added to the
+matcher's exclusions, would be served without the nonce policy; a static page
+would also have no nonce on its scripts for the policy to match.
