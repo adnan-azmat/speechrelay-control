@@ -142,6 +142,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("retention sweep", () => {
@@ -323,6 +324,34 @@ describe("content retention cron route", () => {
         )
       ).status,
     ).toBe(200);
+  });
+
+  it("logs each run's counts and nothing else", async () => {
+    await freshDb();
+    vi.stubEnv("CRON_SECRET", "test-secret");
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const response = await runCron(
+      new Request("https://control.example/api/cron/content-retention", {
+        headers: { authorization: "Bearer test-secret" },
+      }),
+    );
+    const body = await response.json();
+
+    expect(info).toHaveBeenCalledTimes(1);
+    const [event, line] = info.mock.calls[0] as [string, string];
+    expect(event).toBe("retention_sweep.done");
+    const logged = JSON.parse(line);
+    expect(logged).toMatchObject({
+      intentsRecorded: body.intentsRecorded,
+      deletionsAttempted: body.deletionsAttempted,
+      errors: body.errors,
+      scanStatus: body.progress.scanStatus,
+    });
+    expect(
+      Object.values(logged).every((value) =>
+        ["number", "boolean", "string"].includes(typeof value),
+      ),
+    ).toBe(true);
   });
 
   it("refuses every request when the secret is unset", async () => {

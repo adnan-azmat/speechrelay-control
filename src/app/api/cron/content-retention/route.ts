@@ -11,7 +11,27 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   if (!authorized(request)) return error("unauthorized", "Unauthorized", 401);
   try {
-    return Response.json(await runRetentionSweep());
+    const result = await runRetentionSweep();
+    // Nothing else records what a run did, so a deletion by the sweep could
+    // not be told apart from one by sync-on-view (#99). Counts only.
+    const { progress } = result;
+    console.info(
+      "retention_sweep.done",
+      JSON.stringify({
+        configured: result.configured,
+        intentsRecorded: result.intentsRecorded,
+        ownersScanned: result.ownersScanned,
+        ownersPending: result.ownersPending,
+        deletionsAttempted: result.deletionsAttempted,
+        deletionsFailed: result.deletionsFailed,
+        accountDeletionsFinalized: result.accountDeletionsFinalized,
+        errors: result.errors,
+        scanStatus: progress.scanStatus,
+        ownerTiersVisited: progress.ownerTiersVisited,
+        budgetExhausted: progress.budgetExhausted,
+      }),
+    );
+    return Response.json(result);
   } catch (cause) {
     // The error type only: no secret, URL or blob name may reach the log.
     console.error(
