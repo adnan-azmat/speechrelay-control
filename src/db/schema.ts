@@ -534,3 +534,53 @@ export const contentScanRetry = pgTable(
     ),
   ],
 );
+
+/**
+ * One row per key id that may be in the worker's key store, kept after the
+ * account is gone (#217). It has no foreign keys on purpose: account deletion
+ * removes `api_keys` rows, and the fence must still know the key so a late
+ * write cannot publish it. Nothing leaves `revoked`, so a key id is never
+ * published twice. `revoke_stamp` is fixed once, so every retry writes the
+ * same `revoked_at`. `last_error_class` is `classifyFailure`'s fixed class,
+ * never a message.
+ */
+export const keyProjections = pgTable(
+  "key_projections",
+  {
+    keyId: text("key_id").primaryKey(),
+    surface: text("surface").notNull(),
+    state: text("state").notNull(),
+    ownerUserId: text("owner_user_id"),
+    projectId: uuid("project_id"),
+    revokeStamp: text("revoke_stamp"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    lastErrorClass: text("last_error_class"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    check(
+      "key_projections_surface",
+      sql`${t.surface} in ('api', 'playground')`,
+    ),
+    check(
+      "key_projections_state",
+      sql`${t.state} in ('prepared', 'active', 'revoke_pending', 'revoked')`,
+    ),
+    check(
+      "key_projections_revoke_stamp",
+      sql`(${t.state} in ('revoke_pending', 'revoked')) = (${t.revokeStamp} is not null)`,
+    ),
+    index("key_projections_due")
+      .on(t.nextAttemptAt)
+      .where(sql`${t.state} in ('prepared', 'revoke_pending')`),
+    index("key_projections_owner")
+      .on(t.ownerUserId)
+      .where(sql`${t.ownerUserId} is not null`),
+  ],
+);
