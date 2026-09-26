@@ -25,6 +25,7 @@ import {
 import { POST as revoke } from "@/app/api/keys/[keyId]/revoke/route";
 import { createUser } from "@/lib/auth/provision";
 import * as keyStore from "@/lib/keystore";
+import { FileKeyStore } from "@/lib/keystore/file-store";
 import { TableKeyStore } from "@/lib/keystore/table-store";
 import { offlineTableClient, tableError } from "./helpers/table-transport";
 const run = promisify(execFile);
@@ -531,5 +532,25 @@ describe("worker interop", () => {
       Record<string, unknown>
     >;
     expect(after[0]!.plan_code).toBeUndefined();
+  });
+
+  it("the worker reads a revocation-only entry as no key (#217)", async () => {
+    const file = join(await mkdtemp(join(tmpdir(), "srk-fence-")), "keys.json");
+    const keyId = "f".repeat(16);
+    await new FileKeyStore(file).revoke(
+      keyId,
+      "2026-09-26T09:30:00.000000+00:00",
+    );
+    const { stdout } = await run(
+      "python3",
+      [
+        "-c",
+        "import asyncio,importlib.util,sys; s=importlib.util.spec_from_file_location('k','interop/dicon_serve_keystore.py');m=importlib.util.module_from_spec(s);sys.modules['k']=m;s.loader.exec_module(m);k=m.FileKeyStore(sys.argv[1],track_last_used=False);print(asyncio.run(k.verify(sys.argv[2])), len(asyncio.run(k.list_keys())))",
+        file,
+        `srk_${keyId}_${"a".repeat(32)}`,
+      ],
+      { cwd: process.cwd() },
+    );
+    expect(stdout.trim()).toBe("None 0");
   });
 });
