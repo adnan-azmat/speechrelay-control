@@ -75,6 +75,9 @@ It rewrites the file every time the dev server starts (`node_modules/next/dist/s
 **`describeError` is not safe where an error may carry a key record or bound values.**
 2026-09-23 (#221): an Azure Table 400 echoes the entity it was sent, so the token route logged salt, digest, project and label through `describeError`, whose patterns only remove credential shapes. Where the failing call handled a record, log `classifyFailure` (a fixed class and a checked status) and the step, never the message. Since #217 both key-store backends throw a `KeyStoreError` (operation, class, status; no cause) through `guarded` in `keystore/record.ts`, so an uncaught store error is safe too. A new store method goes through `guarded`, and a new catch around one logs `classifyFailure`.
 
+**A playground key has an `api_keys` row too, committed before its put.**
+2026-09-26 (#218): the token route inserts `api_keys` and a `pending` grant in one transaction, then writes the store. Code that reads `api_keys` as "API keys" therefore counts every playground key, and code that assumes an `api_keys` row means "already in the store" is wrong for them. `attributeInventory` labelled every playground key `known_api` until `e223fd7`. Let `playground_grants` decide the surface, and seed playground keys in tests with both rows, as production has them.
+
 **A route handler's `notFound()` answers an empty 404, not the site's 404 page.**
 2026-09-24 (#238): measured on `next start`; an unknown address gets the rendered not-found page. The test-only login therefore has no route at its public path and `src/proxy.ts` rewrites only secret-bearing requests to the handler.
 
