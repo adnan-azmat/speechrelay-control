@@ -50,9 +50,14 @@ async function seed() {
     digest: "00".repeat(32),
     createdAt: new Date("2026-09-01T00:00:00Z"),
   });
+  // A playground token has an `api_keys` row as well as its grant.
   await db
     .insert(apiKeys)
-    .values([key(id("a"), kept.id), key(id("b"), deleted.id)]);
+    .values([
+      key(id("a"), kept.id),
+      key(id("b"), deleted.id),
+      key(id("c"), kept.id),
+    ]);
   await db.insert(playgroundGrants).values({
     keyId: id("c"),
     provider: "github",

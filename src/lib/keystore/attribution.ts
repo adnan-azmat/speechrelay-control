@@ -65,9 +65,10 @@ export async function attributeInventory(
   };
   const entries = inventory.entries.map((entry) => {
     let attribution: Attribution;
-    if (entry.keyId && apiIds.has(entry.keyId)) attribution = "known_api";
-    else if (entry.keyId && playgroundIds.has(entry.keyId))
+    // A playground token has an `api_keys` row as well, so the grant decides.
+    if (entry.keyId && playgroundIds.has(entry.keyId))
       attribution = "known_playground";
+    else if (entry.keyId && apiIds.has(entry.keyId)) attribution = "known_api";
     else if (entry.attributed) attribution = "project_orphan";
     else attribution = "unmanaged";
     counts[attribution] += 1;
