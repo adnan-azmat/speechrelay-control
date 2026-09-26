@@ -346,6 +346,7 @@ describe("content retention cron route", () => {
       deletionsAttempted: body.deletionsAttempted,
       errors: body.errors,
       scanStatus: body.progress.scanStatus,
+      keysRevoked: body.keyRepair.revoked,
     });
     expect(
       Object.values(logged).every((value) =>

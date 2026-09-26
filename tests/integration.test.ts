@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { freshDb } from "./helpers/db";
 import {
   apiKeys,
+  keyProjections,
   memberships,
   organizations,
   plans,
@@ -337,7 +338,7 @@ describe("key-store failure logs (#217)", () => {
       .filter(([, value]) => text.includes(value))
       .map(([name]) => name);
 
-  it("issuance logs the class and keeps no key", async () => {
+  it("issuance logs the class and leaves the key to be revoked", async () => {
     const { db, project } = await seed();
     const logged = rejectingStore();
     const response = (await issue(
@@ -351,7 +352,18 @@ describe("key-store failure logs (#217)", () => {
       ["api_key_issue_failed", { class: "rejected", status: 400 }],
     ]);
     expect(leaked(JSON.stringify(logged.mock.calls) + body)).toEqual([]);
-    expect(await db.select().from(apiKeys)).toEqual([]);
+    // The create may have landed, so the key is revoked, never retried; the
+    // revoke failed too, so it waits for the repair pass (#217).
+    const [key] = await db.select().from(apiKeys);
+    expect(key?.revokedAt).toBeNull();
+    expect(await db.select().from(keyProjections)).toEqual([
+      expect.objectContaining({
+        keyId: key?.keyId,
+        state: "revoke_pending",
+        attempts: 1,
+        lastErrorClass: "rejected",
+      }),
+    ]);
   });
 
   it("revocation logs the class and leaves the key active", async () => {
@@ -382,6 +394,8 @@ describe("key-store failure logs (#217)", () => {
     expect(leaked(JSON.stringify(logged.mock.calls) + body)).toEqual([]);
     const [row] = await db.select().from(apiKeys);
     expect(row?.revokedAt).toBeNull();
+    const [projection] = await db.select().from(keyProjections);
+    expect(projection?.state).toBe("revoke_pending");
   });
 });
 describe("first-login provisioning", () => {

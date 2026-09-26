@@ -12,10 +12,12 @@ import {
   getKeyStore,
 } from "@/lib/keystore";
 import { apiAccessForPlan } from "@/lib/api-access";
+import { abandonKey, activateKey, prepareKey } from "@/lib/key-projections";
 import { requestOriginFailure } from "@/lib/request-origin";
 export const runtime = "nodejs";
 
 class AccountDeletionInProgress extends Error {}
+class KeyNotPublished extends Error {}
 export async function GET(
   request: Request,
   context: { params: Promise<{ projectId: string }> },
@@ -108,18 +110,37 @@ export async function POST(
         createdAt,
         createdByUserId: access.user.id,
       });
-      // This callback cannot protect against a PostgreSQL COMMIT failure after
-      // put() succeeds. That rare failure can leave an authenticating store
-      // record without an api_keys row; reconciliation remains manual.
-      await (await getKeyStore()).put(record);
+      await prepareKey(tx, {
+        keyId: issued.keyId,
+        surface: "api",
+        ownerUserId: access.user.id,
+        projectId,
+      });
     });
   } catch (cause) {
     if (cause instanceof AccountDeletionInProgress) {
       return error("account_deleting", "This account is being deleted.", 409);
     }
-    // The failure may be the insert or the put; neither message is logged,
-    // because the put's can echo the record and the insert's its values.
+    // Neither message is logged: the insert's can carry its values.
     console.error("api_key_issue_failed", classifyFailure(cause));
+    return error("projection_failed", "Unable to issue key", 500);
+  }
+  // Published only after the key's projection committed, and made active only
+  // if no deletion started meanwhile (#217). A key that fails from here is
+  // revoked, and its api_keys row then shows it revoked.
+  try {
+    if (!(await (await getKeyStore()).createOnce(record)))
+      throw new KeyNotPublished();
+    if (!(await activateKey(issued.keyId, access.user.id)))
+      throw new KeyNotPublished();
+  } catch (cause) {
+    console.error(
+      "api_key_issue_failed",
+      cause instanceof KeyNotPublished
+        ? { class: "not_published" }
+        : classifyFailure(cause),
+    );
+    await abandonKey(issued.keyId);
     return error("projection_failed", "Unable to issue key", 500);
   }
   return Response.json(

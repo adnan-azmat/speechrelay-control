@@ -1,6 +1,5 @@
-import { and, eq, gt, inArray } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { apiKeys, playgroundGrants } from "@/db/schema";
+import { keyProjections } from "@/db/schema";
 import type { ClassifiedFailure } from "@/lib/errors";
 import {
   scanKeyInventory,
@@ -23,12 +22,10 @@ import {
  * The database is read before the scan starts. A key committed while the scan
  * runs is then simply not asked about, instead of being reported missing
  * because the scan passed its row before it was written. That relies on every
- * writer changing the store before the state read here: an API key's
- * `api_keys` row commits after its put, a grant becomes `active` after its
- * put, and a key is revoked in the store before `revoked_at` is set. A
- * playground key's `api_keys` row commits before its put, so the grant decides
- * for it; a `pending` grant may be mid-publication, so it is counted, never
- * claimed.
+ * writer changing the store before the state read here, which `key_projections`
+ * guarantees (#217): a key becomes `active` only after its create, and
+ * `revoked` only after its store revocation. A `prepared` or `revoke_pending`
+ * key is in flight, so it is counted, never claimed.
  *
  * Only a key id and its surface leave this module; the store's own claims
  * (project, label, verifier material) are never compared or returned.
@@ -54,13 +51,13 @@ export type DatabaseKeyCheck =
       coverage: "complete";
       missing: MissingKey[];
       drift: RevocationDrift[];
-      pendingGrants: number;
+      inFlight: number;
     }
   | {
       coverage: "partial";
       missing: "unknown";
       drift: "unknown";
-      pendingGrants: number;
+      inFlight: number;
       stopped: InventoryStop;
       error?: ClassifiedFailure;
     };
@@ -74,31 +71,16 @@ export async function checkDatabaseKeys(
   } = {},
 ): Promise<DatabaseKeyCheck> {
   const now = options.now ?? new Date();
-  const db = getDb();
-  const [keys, grants] = await Promise.all([
-    // A playground token has an `api_keys` row too, committed before its put,
-    // so only the grant says whether that key should be in the store yet.
-    db
-      .select({
-        keyId: apiKeys.keyId,
-        revokedAt: apiKeys.revokedAt,
-        grant: playgroundGrants.keyId,
-      })
-      .from(apiKeys)
-      .leftJoin(playgroundGrants, eq(playgroundGrants.keyId, apiKeys.keyId)),
-    // A NULL expires_at fails the comparison, so it counts as past, as it
-    // does for the allowance.
-    db
-      .select({ keyId: playgroundGrants.keyId, state: playgroundGrants.state })
-      .from(playgroundGrants)
-      .where(
-        and(
-          gt(playgroundGrants.expiresAt, now),
-          inArray(playgroundGrants.state, ["active", "pending"]),
-        ),
-      ),
-  ]);
-  const pendingGrants = grants.filter((g) => g.state === "pending").length;
+  const keys = await getDb()
+    .select({
+      keyId: keyProjections.keyId,
+      surface: keyProjections.surface,
+      state: keyProjections.state,
+    })
+    .from(keyProjections);
+  const inFlight = keys.filter(
+    (key) => key.state === "prepared" || key.state === "revoke_pending",
+  ).length;
 
   const scan = await scanKeyInventory(client, {
     bounds: options.bounds,
@@ -110,7 +92,7 @@ export async function checkDatabaseKeys(
       coverage: "partial",
       missing: "unknown",
       drift: "unknown",
-      pendingGrants,
+      inFlight,
       stopped: scan.stopped,
       ...(scan.error ? { error: scan.error } : {}),
     };
@@ -128,21 +110,15 @@ export async function checkDatabaseKeys(
   const missing: MissingKey[] = [];
   const drift: RevocationDrift[] = [];
   for (const key of keys) {
-    const surface = key.grant === null ? "api" : "playground";
-    if (key.revokedAt !== null) {
+    const surface = key.surface as MissingKey["surface"];
+    if (key.state === "revoked") {
       const entry = stored.get(key.keyId);
       if (entry?.shape === "credential" && !entry.revoked)
         drift.push({ keyId: key.keyId, surface, expired: entry.expired });
-      continue;
+    } else if (key.state === "active") {
+      const store = storeState(key.keyId);
+      if (store) missing.push({ keyId: key.keyId, surface, store });
     }
-    const store = surface === "api" ? storeState(key.keyId) : null;
-    if (store) missing.push({ keyId: key.keyId, surface, store });
   }
-  for (const grant of grants) {
-    if (grant.state !== "active") continue;
-    const store = storeState(grant.keyId);
-    if (store)
-      missing.push({ keyId: grant.keyId, surface: "playground", store });
-  }
-  return { coverage: "complete", missing, drift, pendingGrants };
+  return { coverage: "complete", missing, drift, inFlight };
 }

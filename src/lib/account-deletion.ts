@@ -6,6 +6,7 @@ import {
   apiKeys,
   contentDeletions,
   contentScanProgress,
+  keyProjections,
   memberships,
   organizations,
   playgroundGrants,
@@ -19,7 +20,11 @@ import {
   type ContentBlobClient,
 } from "@/lib/content-blob";
 import { classifyFailure } from "@/lib/errors";
-import { formatTimestamp, getKeyStore } from "@/lib/keystore";
+import {
+  adoptUnprojected,
+  completeRevocations,
+  requestRevocation,
+} from "@/lib/key-projections";
 import {
   LATE_UPLOAD_GRACE_MS,
   retryContentDeletionsForOwners,
@@ -52,7 +57,9 @@ type DeletionScope = {
 /**
  * Begins or resumes account deletion. The marker is written before the key
  * store calls so a retry cannot issue a new credential while an earlier
- * revocation was interrupted.
+ * revocation was interrupted. The same transaction moves every key of the
+ * account to revoke_pending, so a token request that committed before the
+ * marker can no longer activate its key (#217).
  */
 export async function requestAccountDeletion(
   userId: string,
@@ -66,6 +73,7 @@ export async function requestAccountDeletion(
   if (scope.blocked)
     return { status: "blocked", reason: "organization_members" };
 
+  const known = scope;
   await db.transaction(async (tx) => {
     await tx
       .select({ id: users.id })
@@ -76,6 +84,7 @@ export async function requestAccountDeletion(
       .insert(accountDeletions)
       .values({ userId, requestedAt: now })
       .onConflictDoNothing();
+    await requestRevocation(tx, accountKeys(userId, known), now);
   });
 
   // The marker prevents a concurrent playground issuance. Re-read the scope
@@ -85,7 +94,11 @@ export async function requestAccountDeletion(
     return { status: "blocked", reason: "organization_members" };
 
   try {
-    await revokeKeys(scope.apiKeyIds, scope.apiKeyRows, now);
+    const { failed } = await revokeAccountKeys(userId, scope, now);
+    if (failed > 0) {
+      console.error("account_delete.revoke_failed", { failed });
+      return { status: "pending" };
+    }
   } catch (cause) {
     console.error("account_delete.revoke_failed", classifyFailure(cause));
     return { status: "pending" };
@@ -125,26 +138,41 @@ export async function finalizePendingAccountDeletions(
   return { finalized, pending, blocked };
 }
 
-async function revokeKeys(
-  keyIds: string[],
-  rows: { keyId: string; revokedAt: Date | null }[],
+/** The keys an account's deletion revokes: its own, its grants' and its projects'. */
+function accountKeys(userId: string, scope: DeletionScope) {
+  return or(
+    eq(keyProjections.ownerUserId, userId),
+    scope.apiKeyIds.length > 0
+      ? inArray(keyProjections.keyId, scope.apiKeyIds)
+      : sql`false`,
+    scope.ownedProjectIds.length > 0
+      ? inArray(keyProjections.projectId, scope.ownedProjectIds)
+      : sql`false`,
+  );
+}
+
+async function revokeAccountKeys(
+  userId: string,
+  scope: DeletionScope,
   now: Date,
 ) {
-  if (keyIds.length === 0) return;
-  const store = await getKeyStore();
-  const stamp = formatTimestamp(now);
-  for (const keyId of keyIds) await store.revoke(keyId, stamp);
-  const revocableIds = rows
-    .filter((row) => row.revokedAt === null)
-    .map((row) => row.keyId);
-  if (revocableIds.length > 0) {
-    await getDb()
-      .update(apiKeys)
-      .set({ revokedAt: now })
-      .where(
-        and(inArray(apiKeys.keyId, revocableIds), isNull(apiKeys.revokedAt)),
-      );
-  }
+  const db = getDb();
+  // A key issued by code older than the fence may have no projection yet.
+  await adoptUnprojected(db, scope.apiKeyIds);
+  await requestRevocation(db, accountKeys(userId, scope), now);
+  const pending = await db
+    .select({ keyId: keyProjections.keyId })
+    .from(keyProjections)
+    .where(
+      and(
+        accountKeys(userId, scope),
+        eq(keyProjections.state, "revoke_pending"),
+      ),
+    );
+  return completeRevocations(
+    pending.map((row) => row.keyId),
+    now,
+  );
 }
 
 async function prepareContentDeletion(
@@ -238,6 +266,19 @@ async function finalizeAccountDeletion(
 
   const unrevoked = scope.apiKeyRows.some((row) => row.revokedAt === null);
   if (unrevoked) return { status: "pending" };
+  // Deletion finishes only once no key of the account can still be published
+  // or is waiting for its store revocation.
+  const unsettled = await db
+    .select({ keyId: keyProjections.keyId })
+    .from(keyProjections)
+    .where(
+      and(
+        accountKeys(userId, scope),
+        inArray(keyProjections.state, ["prepared", "active", "revoke_pending"]),
+      ),
+    )
+    .limit(1);
+  if (unsettled[0]) return { status: "pending" };
 
   await db.transaction(async (tx) => {
     await tx
@@ -257,6 +298,13 @@ async function finalizeAccountDeletion(
       .update(apiKeys)
       .set({ createdByUserId: null })
       .where(eq(apiKeys.createdByUserId, userId));
+
+    // The revoked rows stay as bare key ids, so a delayed old write of one of
+    // these keys still finds its revocation; only the owner link goes.
+    await tx
+      .update(keyProjections)
+      .set({ ownerUserId: null, projectId: null, updatedAt: now })
+      .where(accountKeys(userId, scope));
 
     if (scope.ownedOrganizationIds.length > 0) {
       await tx

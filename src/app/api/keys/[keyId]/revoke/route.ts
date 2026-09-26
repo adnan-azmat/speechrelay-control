@@ -1,9 +1,14 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { apiKeys } from "@/db/schema";
-import { classifyFailure } from "@/lib/errors";
+import { apiKeys, keyProjections } from "@/db/schema";
+import { classifyFailure, type ClassifiedFailure } from "@/lib/errors";
 import { error } from "@/lib/http";
-import { formatTimestamp, getKeyStore } from "@/lib/keystore";
+import { formatTimestamp } from "@/lib/keystore";
+import {
+  adoptUnprojected,
+  completeRevocations,
+  requestRevocation,
+} from "@/lib/key-projections";
 import { memberKey } from "@/lib/routes";
 import { requestOriginFailure } from "@/lib/request-origin";
 export const runtime = "nodejs";
@@ -17,33 +22,36 @@ export async function POST(
   const access = await memberKey(request, keyId);
   if ("failure" in access) return access.failure;
   const now = new Date();
-  const stamp = formatTimestamp(now);
-  // The key store enforces authentication, so revoke it before updating the
-  // database record. If the database write fails, access is already stopped;
-  // reversing this order could leave a live key recorded as revoked.
+  // The revocation is recorded as wanted first, then made in the store, then
+  // recorded as done (#217). The store enforces authentication, so the
+  // database never says revoked before the store does. A failed store call
+  // leaves the key revoke_pending, which a retry here or the daily repair
+  // pass completes with the same stamp.
+  let failure: ClassifiedFailure | undefined;
   try {
-    await (await getKeyStore()).revoke(keyId, stamp);
+    await adoptUnprojected(getDb(), [keyId]);
+    await requestRevocation(getDb(), eq(keyProjections.keyId, keyId), now);
+    failure = (await completeRevocations([keyId], now)).lastFailure;
   } catch (cause) {
-    // #217: an uncaught store error reached the log whole. Only the class is
-    // written; the page tells the member the key is still active.
-    console.error("api_key_revoke_failed", classifyFailure(cause));
-    return error("projection_failed", "Unable to revoke key", 500);
+    failure = classifyFailure(cause);
   }
-  const [updated] = await getDb()
-    .update(apiKeys)
-    .set({ revokedAt: now })
-    .where(and(eq(apiKeys.keyId, keyId), isNull(apiKeys.revokedAt)))
-    .returning({ revokedAt: apiKeys.revokedAt });
-  const revokedAt =
-    updated?.revokedAt ??
-    (
-      await getDb()
+  const [row] = failure
+    ? []
+    : await getDb()
         .select({ revokedAt: apiKeys.revokedAt })
         .from(apiKeys)
-        .where(eq(apiKeys.keyId, keyId))
-    )[0]?.revokedAt;
+        .where(eq(apiKeys.keyId, keyId));
+  // Without revoked_at the store has not confirmed it; the key stays
+  // revoke_pending and the page tells the member it is still active.
+  if (!row?.revokedAt) {
+    console.error(
+      "api_key_revoke_failed",
+      failure ?? { class: "revoke_pending" },
+    );
+    return error("projection_failed", "Unable to revoke key", 500);
+  }
   return Response.json({
     key_id: keyId,
-    revoked_at: formatTimestamp(revokedAt ?? now),
+    revoked_at: formatTimestamp(row.revokedAt),
   });
 }

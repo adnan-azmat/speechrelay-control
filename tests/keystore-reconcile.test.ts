@@ -1,18 +1,11 @@
 import { describe, expect, it } from "vitest";
-import {
-  apiKeys,
-  organizations,
-  playgroundGrants,
-  projects,
-} from "@/db/schema";
+import { keyProjections } from "@/db/schema";
 import type { InventoryTableClient } from "@/lib/keystore/inventory";
 import { checkDatabaseKeys } from "@/lib/keystore/reconcile";
 import { freshDb } from "./helpers/db";
 import { offlineTableClient, type Reply } from "./helpers/table-transport";
 
 const NOW = new Date("2026-09-26T12:00:00Z");
-const LATER = new Date("2026-09-26T13:00:00Z");
-const EARLIER = new Date("2026-09-26T11:00:00Z");
 const id = (letter: string) => letter.repeat(16);
 
 /** A credential row as Azure Table stores it. */
@@ -58,64 +51,34 @@ const page = (rows: object[]): Reply => ({
   body: { value: rows },
 });
 
-async function seed() {
-  const { db } = await freshDb();
-  const [organization] = await db
-    .insert(organizations)
-    .values({ name: "Personal", slug: "reconcile" })
-    .returning();
-  if (!organization) throw new Error("seed organization");
-  const [project] = await db
-    .insert(projects)
-    .values({ organizationId: organization.id, name: "Default", slug: "d" })
-    .returning();
-  if (!project) throw new Error("seed project");
-  const key = (keyId: string, revokedAt: Date | null = null) => ({
-    keyId,
-    projectId: project.id,
-    label: "k",
-    salt: "00".repeat(16),
-    digest: "00".repeat(32),
-    createdAt: new Date("2026-09-01T00:00:00Z"),
-    revokedAt,
-  });
-  const grant = (keyId: string, state: string, expiresAt: Date | null) => ({
-    keyId,
-    provider: "github",
-    providerAccountId: "1",
-    state,
-    expiresAt,
-  });
-  return { db, key, grant };
+const STAMP = "2026-09-26T11:00:00.000000+00:00";
+
+/** A `key_projections` row; the fence is what the check reads (#217). */
+function projection(
+  keyId: string,
+  surface: "api" | "playground",
+  state: "prepared" | "active" | "revoke_pending" | "revoked",
+) {
+  const revoking = state === "revoke_pending" || state === "revoked";
+  return { keyId, surface, state, revokeStamp: revoking ? STAMP : null };
 }
 
 describe("database keys against the key store (#218)", () => {
   it("reports live database keys the store lacks and revocations it missed", async () => {
-    const { db, key, grant } = await seed();
-    await db.insert(apiKeys).values([
-      key(id("a")), // live, stored: fine
-      key(id("b")), // live, absent from the store
-      key(id("c")), // live, only a revocation tombstone in the store
-      key(id("d"), EARLIER), // revoked, store still accepts it
-      key(id("e"), EARLIER), // revoked in both
-      key(id("f"), EARLIER), // revoked, absent from the store: nothing live
+    const { db } = await freshDb();
+    await db.insert(keyProjections).values([
+      projection(id("a"), "api", "active"), // stored: fine
+      projection(id("b"), "api", "active"), // absent from the store
+      projection(id("c"), "api", "active"), // only a revocation tombstone
+      projection(id("d"), "api", "revoked"), // store still accepts it
+      projection(id("e"), "api", "revoked"), // revoked in both
+      projection(id("f"), "api", "revoked"), // absent: nothing live
+      projection(id("g"), "playground", "active"), // stored: fine
+      projection(id("h"), "playground", "active"), // absent
+      projection(id("i"), "playground", "prepared"), // mid-publication
+      projection(id("j"), "api", "revoke_pending"), // store still accepts it
+      projection(id("n"), "playground", "revoked"), // store still accepts it
     ]);
-    const grants = [
-      grant(id("g"), "active", LATER), // live, stored: fine
-      grant(id("h"), "active", LATER), // live, absent
-      grant(id("i"), "pending", LATER), // may be mid-publication
-      grant(id("j"), "active", EARLIER), // expired
-      grant(id("k"), "active", null), // no expiry counts as past
-      grant(id("l"), "settled", LATER),
-      grant(id("n"), "active", LATER), // revoked, store still accepts it
-    ];
-    await db.insert(playgroundGrants).values(grants);
-    // The token route writes an `api_keys` row beside every grant.
-    await db
-      .insert(apiKeys)
-      .values(
-        grants.map((g) => key(g.keyId, g.keyId === id("n") ? EARLIER : null)),
-      );
     const client = table([
       page([
         row(id("a")),
@@ -123,6 +86,7 @@ describe("database keys against the key store (#218)", () => {
         row(id("d"), { expires_at: "2026-09-26T11:30:00.000000+00:00" }),
         row(id("e"), { revoked_at: "2026-09-26T10:00:00.000000+00:00" }),
         row(id("g"), { scopes: "surface_playground" }),
+        row(id("j")),
         row(id("n"), { scopes: "surface_playground" }),
       ]),
     ]);
@@ -138,13 +102,18 @@ describe("database keys against the key store (#218)", () => {
         { keyId: id("d"), surface: "api", expired: true },
         { keyId: id("n"), surface: "playground", expired: false },
       ],
-      pendingGrants: 1,
+      inFlight: 2,
     });
   });
 
   it("claims nothing missing from a scan that did not reach the end", async () => {
-    const { db, key } = await seed();
-    await db.insert(apiKeys).values([key(id("b")), key(id("d"), EARLIER)]);
+    const { db } = await freshDb();
+    await db
+      .insert(keyProjections)
+      .values([
+        projection(id("b"), "api", "active"),
+        projection(id("d"), "api", "revoked"),
+      ]);
     const client = table([
       {
         status: 200,
@@ -166,11 +135,13 @@ describe("database keys against the key store (#218)", () => {
   });
 
   it("does not report a key committed while the scan was running", async () => {
-    const { db, key } = await seed();
-    // Issued after the scan had already passed its row: the store has it,
+    const { db } = await freshDb();
+    // Activated after the scan had already passed its row: the store has it,
     // the scan did not see it, and it must not read as missing.
     const client = table([page([])], async () => {
-      await db.insert(apiKeys).values(key(id("m")));
+      await db
+        .insert(keyProjections)
+        .values(projection(id("m"), "playground", "active"));
     });
 
     expect(await checkDatabaseKeys(client, { now: NOW })).toMatchObject({

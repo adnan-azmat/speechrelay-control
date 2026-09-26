@@ -8,6 +8,7 @@ import {
   accounts,
   apiKeys,
   contentDeletions,
+  keyProjections,
   memberships,
   organizations,
   playgroundGrants,
@@ -24,6 +25,9 @@ import {
   requestAccountDeletion,
 } from "@/lib/account-deletion";
 import { runRetentionSweep } from "@/lib/retention-sweep";
+import { repairKeyProjections } from "@/lib/key-projections";
+import * as keyStore from "@/lib/keystore";
+import { FileKeyStore } from "@/lib/keystore/file-store";
 import { digest, formatTimestamp } from "@/lib/keystore";
 import { setDbForTests } from "@/db/client";
 import { BlobStore } from "./helpers/blob-store";
@@ -266,6 +270,61 @@ describe("account deletion", () => {
       blocked: 0,
     });
     expect(await db.select().from(users)).toEqual([]);
+    await rm(keyPath, { recursive: true, force: true });
+  });
+
+  it("waits for a revocation the store refused, then keeps the key ids", async () => {
+    const { db, store, storePath, keyPath } = await seed();
+    const files = new FileKeyStore(storePath);
+    const refuse = vi
+      .spyOn(files, "revoke")
+      .mockRejectedValue(Object.assign(new Error("x"), { statusCode: 503 }));
+    vi.spyOn(keyStore, "getKeyStore").mockResolvedValue(files);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await requestAccountDeletion("user-a", store, NOW)).toEqual({
+      status: "pending",
+    });
+    expect(
+      (await db.select().from(keyProjections)).map((row) => row.state),
+    ).toEqual(["revoke_pending", "revoke_pending"]);
+
+    // The daily repair completes the revocations with no request from anyone.
+    refuse.mockRestore();
+    expect(await repairKeyProjections(AFTER_GRACE)).toMatchObject({
+      revoked: 2,
+      failed: 0,
+    });
+    // A refused revocation returns before content deletion is recorded, so
+    // the member's next request carries it on.
+    expect(await requestAccountDeletion("user-a", store, AFTER_GRACE)).toEqual({
+      status: "pending",
+    });
+    await db.update(contentDeletions).set({ completedAt: AFTER_GRACE });
+    expect(await finalizePendingAccountDeletions(AFTER_GRACE)).toMatchObject({
+      finalized: 1,
+    });
+    expect(await db.select().from(users)).toEqual([]);
+    // The fence outlives the account, with the owner link gone.
+    expect(
+      await db
+        .select({
+          keyId: keyProjections.keyId,
+          state: keyProjections.state,
+          ownerUserId: keyProjections.ownerUserId,
+          projectId: keyProjections.projectId,
+        })
+        .from(keyProjections)
+        .orderBy(keyProjections.keyId),
+    ).toEqual(
+      ["api-key", "play-key"].map((keyId) => ({
+        keyId,
+        state: "revoked",
+        ownerUserId: null,
+        projectId: null,
+      })),
+    );
+    vi.restoreAllMocks();
     await rm(keyPath, { recursive: true, force: true });
   });
 

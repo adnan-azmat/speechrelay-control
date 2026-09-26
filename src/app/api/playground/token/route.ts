@@ -27,6 +27,7 @@ import {
   resolvePlaygroundAccount,
 } from "@/lib/playground-ledger";
 import { getSessionUser } from "@/lib/auth/session";
+import { abandonKey, activateKey, prepareKey } from "@/lib/key-projections";
 import { requestOriginFailure } from "@/lib/request-origin";
 import { PLAYGROUND_DEFAULT_RETENTION_SECONDS } from "@/lib/retention";
 
@@ -38,6 +39,8 @@ type GrantOutcome =
   | { kind: "lifetime_exhausted" };
 
 export const runtime = "nodejs";
+
+class KeyNotPublished extends Error {}
 
 // The contract's playground issued_scopes, in its order. store_content is
 // issued only to an account that records sessions.
@@ -260,6 +263,12 @@ export async function POST(request: Request) {
         expiresAt,
         state: "pending",
       });
+      await prepareKey(tx, {
+        keyId: issued.keyId,
+        surface: "playground",
+        ownerUserId: user.id,
+        projectId: project.id,
+      });
       return { kind: "issued", retentionSeconds: retention };
     });
     if (outcome.kind === "account_unverified") {
@@ -314,15 +323,21 @@ export async function POST(request: Request) {
       );
     }
     retentionSeconds = outcome.retentionSeconds;
-    // A projection failure leaves this committed grant pending and charged
-    // until it expires, rather than handing out unaccounted usable audio.
+    // Any failure from here leaves this committed grant pending and charged
+    // until it expires, rather than handing out unaccounted usable audio, and
+    // revokes the key. A create that finds a row, or an activation that finds
+    // a deletion under way, publishes no token (#217).
     stage = "key_store";
-    await (await getKeyStore()).put(record);
+    if (!(await (await getKeyStore()).createOnce(record)))
+      throw new KeyNotPublished();
     stage = "grant_activation";
-    await db
-      .update(playgroundGrants)
-      .set({ state: "active" })
-      .where(eq(playgroundGrants.keyId, issued.keyId));
+    const activated = await activateKey(issued.keyId, user.id, async (tx) => {
+      await tx
+        .update(playgroundGrants)
+        .set({ state: "active" })
+        .where(eq(playgroundGrants.keyId, issued.keyId));
+    });
+    if (!activated) throw new KeyNotPublished();
   } catch (error) {
     // #198: this catch was bare, so a live outage produced a 500 whose log line
     // said nothing at all and could not be diagnosed from outside. The stage
@@ -331,8 +346,11 @@ export async function POST(request: Request) {
     // sent and a SQL error the values it was bound to.
     console.error("playground_token_projection_failed", {
       stage,
-      ...classifyFailure(error),
+      ...(error instanceof KeyNotPublished
+        ? { class: "not_published" }
+        : classifyFailure(error)),
     });
+    if (stage !== "transaction") await abandonKey(issued.keyId);
     return Response.json(
       { error: { code: "projection_failed", message: "Unable to issue key" } },
       { status: 500, headers: cors },

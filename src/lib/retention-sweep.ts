@@ -48,6 +48,7 @@ import {
   type ScanKey,
 } from "@/lib/content-scan";
 import { finalizePendingAccountDeletions } from "@/lib/account-deletion";
+import { repairKeyProjections } from "@/lib/key-projections";
 import {
   API_DEFAULT_RETENTION_SECONDS,
   PLAYGROUND_DEFAULT_RETENTION_SECONDS,
@@ -106,6 +107,13 @@ export type SweepResult = {
   deletionsAttempted: number;
   deletionsFailed: number;
   accountDeletionsFinalized: number;
+  /** The #217 revoke-only key repair; counts only. */
+  keyRepair: {
+    adopted: number;
+    abandoned: number;
+    revoked: number;
+    failed: number;
+  };
   errors: number;
   progress: SweepProgress;
 };
@@ -168,6 +176,7 @@ export async function runRetentionSweep(
   let deletionsAttempted = 0;
   let deletionsFailed = 0;
   let accountDeletionsFinalized = 0;
+  let keyRepair = { adopted: 0, abandoned: 0, revoked: 0, failed: 0 };
   try {
     await expireStoredSessions(run);
     if (client) {
@@ -197,6 +206,14 @@ export async function runRetentionSweep(
       } finally {
         deletionBudget.dispose();
       }
+    }
+    // Before finalization, which waits for every key of an account to be
+    // revoked.
+    try {
+      keyRepair = await repairKeyProjections(now, () => budget.expired());
+    } catch (cause) {
+      run.errors += 1;
+      logError("content_sweep.key_repair_failed", cause);
     }
     try {
       const result = await finalizePendingAccountDeletions(
@@ -228,6 +245,7 @@ export async function runRetentionSweep(
       deletionsAttempted,
       deletionsFailed,
       accountDeletionsFinalized,
+      keyRepair,
       errors: run.errors,
       progress: {
         scanStatus,
