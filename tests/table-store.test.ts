@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { KeyStoreError } from "@/lib/errors";
 import { TableKeyStore } from "@/lib/keystore/table-store";
+import { offlineTableClient, tableError } from "./helpers/table-transport";
 
 const record = {
   key_id: "abc",
@@ -21,6 +23,7 @@ describe("Azure Table encoding", () => {
     const entities: Array<{ entity: Record<string, unknown>; mode: string }> =
       [];
     const store = new TableKeyStore({
+      createEntity() {},
       upsertEntity(entity, mode) {
         entities.push({ entity, mode });
       },
@@ -48,6 +51,7 @@ describe("Azure Table encoding", () => {
   it("put sends camelCase keys", async () => {
     let entity: Record<string, unknown> | undefined;
     const store = new TableKeyStore({
+      createEntity() {},
       upsertEntity(value) {
         entity = value;
       },
@@ -66,6 +70,7 @@ describe("Azure Table encoding", () => {
     const entities: Array<{ entity: Record<string, unknown>; mode: string }> =
       [];
     const store = new TableKeyStore({
+      createEntity() {},
       upsertEntity(entity, mode) {
         entities.push({ entity, mode });
       },
@@ -90,6 +95,7 @@ describe("Azure Table encoding", () => {
   it("put uses Replace", async () => {
     let mode: string | undefined;
     const store = new TableKeyStore({
+      createEntity() {},
       upsertEntity(_entity, value) {
         mode = value;
       },
@@ -102,6 +108,7 @@ describe("Azure Table encoding", () => {
   it("put preserves every KeyRecord field on Replace", async () => {
     let entity: Record<string, unknown> | undefined;
     const store = new TableKeyStore({
+      createEntity() {},
       upsertEntity(value) {
         entity = value;
       },
@@ -118,6 +125,7 @@ describe("Azure Table encoding", () => {
   it("list filters on the PascalCase wire property name", async () => {
     let filter: string | undefined;
     const store = new TableKeyStore({
+      createEntity() {},
       upsertEntity() {},
       async *listEntities(options) {
         filter = options?.queryOptions?.filter;
@@ -127,5 +135,46 @@ describe("Azure Table encoding", () => {
 
     await store.list();
     expect(filter).toContain("PartitionKey eq 'apikey'");
+  });
+});
+
+describe("createOnce over the installed SDK", () => {
+  it("inserts rather than upserts, and reports the write", async () => {
+    const { client, requests } = offlineTableClient(() => ({ status: 204 }));
+    expect(await new TableKeyStore(client).createOnce(record)).toBe(true);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.method).toBe("POST");
+    expect(JSON.parse(String(requests[0]!.body))).toMatchObject({
+      PartitionKey: "apikey",
+      RowKey: "abc",
+      salt: "00",
+    });
+  });
+
+  it("answers false, not an error, when the row exists", async () => {
+    const { client } = offlineTableClient(() => ({
+      status: 409,
+      body: tableError(
+        "EntityAlreadyExists",
+        "The specified entity already exists.",
+      ),
+    }));
+    expect(await new TableKeyStore(client).createOnce(record)).toBe(false);
+  });
+
+  it("throws a KeyStoreError that carries none of the record", async () => {
+    const { client } = offlineTableClient(() => ({
+      status: 400,
+      body: tableError("InvalidInput", `bad entity ${JSON.stringify(record)}`),
+    }));
+    const error = await new TableKeyStore(client)
+      .createOnce({ ...record, salt: "5a17" })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(KeyStoreError);
+    expect(error).toMatchObject({
+      operation: "create",
+      failure: { status: 400 },
+    });
+    expect(String((error as Error).message)).not.toContain("5a17");
   });
 });

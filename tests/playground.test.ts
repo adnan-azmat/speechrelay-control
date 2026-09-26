@@ -263,6 +263,9 @@ describe("playground token route", () => {
       put: async () => {
         throw new Error("projection failed");
       },
+      createOnce: async () => {
+        throw new Error("projection failed");
+      },
       revoke: store.revoke.bind(store),
     } as Awaited<ReturnType<typeof keyStore.getKeyStore>>);
 
@@ -408,6 +411,9 @@ describe("projection failure diagnostics (#221)", () => {
     return {
       list: async () => [],
       put: async () => {
+        throw failure();
+      },
+      createOnce: async () => {
         throw failure();
       },
       revoke: async () => {},

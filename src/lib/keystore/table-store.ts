@@ -1,6 +1,7 @@
 import { guarded, type KeyRecord, type KeyStore } from "./record";
 
 type TableClient = {
+  createEntity(entity: Record<string, unknown>): unknown;
   upsertEntity(
     entity: Record<string, unknown>,
     mode: "Merge" | "Replace",
@@ -24,6 +25,26 @@ export class TableKeyStore implements KeyStore {
         { partitionKey: "apikey", rowKey: record.key_id, ...record },
         "Replace",
       );
+    });
+  }
+
+  // An insert, which the service refuses with 409 when the row exists. A
+  // revocation-only row counts, so a create that lands after a revoke of the
+  // same key publishes nothing.
+  async createOnce(record: KeyRecord): Promise<boolean> {
+    return guarded("create", async () => {
+      try {
+        await this.client.createEntity({
+          partitionKey: "apikey",
+          rowKey: record.key_id,
+          ...record,
+        });
+        return true;
+      } catch (error) {
+        if ((error as { statusCode?: unknown }).statusCode === 409)
+          return false;
+        throw error;
+      }
     });
   }
 

@@ -22,12 +22,25 @@ export class FileKeyStore implements KeyStore {
     });
   }
 
+  async createOnce(record: KeyRecord): Promise<boolean> {
+    return this.mutate("create", async () => {
+      const records = await this.read();
+      if (records.some((item) => item.key_id === record.key_id)) return false;
+      records.push(record);
+      await this.write(records);
+      return true;
+    });
+  }
+
+  // Revoking an absent key leaves a revocation-only entry, as Azure Table's
+  // Merge does, so a later createOnce of that key writes nothing (#217).
   async revoke(keyId: string, revokedAt: string): Promise<void> {
     await this.mutate("revoke", async () => {
       const records = await this.read();
       const record = records.find((item) => item.key_id === keyId);
-      if (!record || record.revoked_at) return;
-      record.revoked_at = revokedAt;
+      if (record?.revoked_at) return;
+      if (record) record.revoked_at = revokedAt;
+      else records.push({ key_id: keyId, revoked_at: revokedAt } as KeyRecord);
       await this.write(records);
     });
   }
@@ -37,13 +50,16 @@ export class FileKeyStore implements KeyStore {
     return guarded("list", () => this.read());
   }
 
-  private async mutate(
-    name: "put" | "revoke",
-    operation: () => Promise<void>,
-  ): Promise<void> {
+  private async mutate<T>(
+    name: "put" | "create" | "revoke",
+    operation: () => Promise<T>,
+  ): Promise<T> {
     const next = this.mutations.then(operation, operation);
-    this.mutations = next.catch(() => undefined);
-    await guarded(name, () => next);
+    this.mutations = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return guarded(name, () => next);
   }
 
   private async read(): Promise<KeyRecord[]> {
@@ -55,24 +71,33 @@ export class FileKeyStore implements KeyStore {
       ) as KeyRecord[];
       // Match the worker's decode/rewrite behavior: file projections drop fields
       // they do not own, unlike Azure Table MERGE in the production backend.
-      records = parsed.map((record) => ({
-        key_id: record.key_id,
-        label: record.label,
-        created_at: record.created_at,
-        revoked_at: record.revoked_at,
-        last_used_at: record.last_used_at,
-        // `??` rather than a plain copy: a record written before these fields
-        // existed has them undefined, and the worker's own decode defaults the
-        // same way (null quota = unlimited, zero consumed). Omitting them here
-        // would drop a customer's accrued consumption on every read-then-write.
-        quota_audio_seconds: record.quota_audio_seconds ?? null,
-        consumed_audio_seconds: record.consumed_audio_seconds ?? 0,
-        expires_at: record.expires_at ?? null,
-        scopes: record.scopes ?? "",
-        project_id: record.project_id ?? null,
-        salt: record.salt,
-        digest: record.digest,
-      }));
+      records = parsed.map((record) =>
+        // A revocation-only entry stays exactly that; filling in defaults
+        // would make it look like a half-written credential.
+        record.salt === undefined
+          ? ({
+              key_id: record.key_id,
+              revoked_at: record.revoked_at,
+            } as KeyRecord)
+          : {
+              key_id: record.key_id,
+              label: record.label,
+              created_at: record.created_at,
+              revoked_at: record.revoked_at,
+              last_used_at: record.last_used_at,
+              // `??` rather than a plain copy: a record written before these fields
+              // existed has them undefined, and the worker's own decode defaults the
+              // same way (null quota = unlimited, zero consumed). Omitting them here
+              // would drop a customer's accrued consumption on every read-then-write.
+              quota_audio_seconds: record.quota_audio_seconds ?? null,
+              consumed_audio_seconds: record.consumed_audio_seconds ?? 0,
+              expires_at: record.expires_at ?? null,
+              scopes: record.scopes ?? "",
+              project_id: record.project_id ?? null,
+              salt: record.salt,
+              digest: record.digest,
+            },
+      );
     } catch (error: unknown) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }

@@ -69,3 +69,42 @@ describe("FileKeyStore", () => {
     );
   });
 });
+
+describe("FileKeyStore fence (#217)", () => {
+  const record: KeyRecord = {
+    key_id: "fenced",
+    label: "playground",
+    created_at: "2026-08-25T00:00:00.000000+00:00",
+    revoked_at: null,
+    last_used_at: null,
+    quota_audio_seconds: 300,
+    consumed_audio_seconds: 0,
+    expires_at: null,
+    scopes: "",
+    project_id: null,
+    salt: "00",
+    digest: "11",
+  };
+  const stamp = "2026-08-26T00:00:00.000000+00:00";
+  const fresh = async () =>
+    join(await mkdtemp(join(tmpdir(), "srk-file-store-")), "keys.json");
+
+  it("creates once and never overwrites", async () => {
+    const path = await fresh();
+    const store = new FileKeyStore(path);
+    expect(await store.createOnce(record)).toBe(true);
+    expect(await store.createOnce({ ...record, salt: "ff" })).toBe(false);
+    expect(await store.list()).toEqual([record]);
+  });
+
+  it("keeps a revocation of an absent key, so a late create writes nothing", async () => {
+    const path = await fresh();
+    const store = new FileKeyStore(path);
+    await store.revoke(record.key_id, stamp);
+    expect(await store.createOnce(record)).toBe(false);
+    // Another key's write rewrites the file; the revocation stays bare.
+    await store.put({ ...record, key_id: "other" });
+    const written = JSON.parse(await readFile(path, "utf8")) as unknown[];
+    expect(written[0]).toEqual({ key_id: record.key_id, revoked_at: stamp });
+  });
+});

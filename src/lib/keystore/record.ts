@@ -28,6 +28,12 @@ export type KeyRecord = {
 
 export interface KeyStore {
   put(record: KeyRecord): Promise<void>;
+  /**
+   * Writes the record only if no row has its key id, and says whether it did
+   * (#217). `false` means nothing was written: a revocation got there first,
+   * so the key must be treated as unpublished and revoked, never retried.
+   */
+  createOnce(record: KeyRecord): Promise<boolean>;
   revoke(keyId: string, revokedAt: string): Promise<void>;
   list(): Promise<KeyRecord[]>;
 }

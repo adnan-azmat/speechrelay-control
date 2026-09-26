@@ -125,7 +125,7 @@ export type ClassifiedFailure = { class: FailureClass; status?: number };
  */
 export class KeyStoreError extends Error {
   constructor(
-    readonly operation: "put" | "revoke" | "list",
+    readonly operation: "put" | "create" | "revoke" | "list",
     readonly failure: ClassifiedFailure,
   ) {
     super(
