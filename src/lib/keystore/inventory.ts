@@ -155,6 +155,8 @@ export function classifyEntity(
  * carries the next row key as the service sent it, so treat it like a row key
  * when deciding where it may be written. A well-formed token from a different
  * scan cannot be told apart; coverage is only ever "from where it started".
+ * Both keys are the service's opaque markers (`1!8!YXBpa2V5` for "apikey"),
+ * so the partition cannot be checked here; the query's filter still holds.
  */
 function validContinuation(token: string): boolean {
   if (token.length > 2048) return false;
@@ -163,7 +165,8 @@ function validContinuation(token: string): boolean {
     return (
       typeof decoded === "object" &&
       decoded !== null &&
-      decoded.nextPartitionKey === "apikey" &&
+      typeof decoded.nextPartitionKey === "string" &&
+      decoded.nextPartitionKey !== "" &&
       (decoded.nextRowKey === undefined ||
         typeof decoded.nextRowKey === "string")
     );

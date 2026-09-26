@@ -93,3 +93,6 @@ would also have no nonce on its scripts for the policy to match.
 
 **Never roll production back to a deployment older than the #217 fence.**
 2026-09-26: deployment `dpl_3HhindANFQeUCRv3sYwobXkPBsQd` (`108c99f`) is the first that issues keys with `createOnce` and a `key_projections` row. Every older build issues with `put`, a Replace upsert that can overwrite a deletion's revocation, and writes no projection. Choose a rollback target from that deployment or later. A key issued without a projection is adopted by the daily repair pass, but an overwritten revocation is not repaired.
+
+**Azure Table continuation markers are opaque, not the keys they point at.**
+2026-09-26 (#218): the service's `x-ms-continuation-NextPartitionKey` is an encoded marker (`1!8!YXBpa2V5` for `apikey`), and the SDK wraps it in its base64 JSON token. A check that the token named `"apikey"` passed every offline test, whose fake sent the literal key, and refused the production table's first token, so the one authorized live scan could not resume. Fakes send `marker(...)` in `tests/keystore-inventory.test.ts`; validate a token's shape, never its contents.

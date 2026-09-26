@@ -38,6 +38,16 @@ function row(keyId: string, fields: Record<string, unknown> = {}) {
 
 const id = (letter: string) => letter.repeat(16);
 
+/**
+ * Azure's continuation headers are opaque markers, not the key itself:
+ * `1!<length>!<base64>` (measured 2026-09-26, #217: a literal "apikey" check
+ * refused the production table's first token).
+ */
+const marker = (key: string) => {
+  const encoded = Buffer.from(key).toString("base64");
+  return `1!${encoded.length}!${encoded}`;
+};
+
 /** One page; `next` is the row key the service says to continue from. */
 function page(rows: object[], next?: string): Reply {
   return {
@@ -45,8 +55,8 @@ function page(rows: object[], next?: string): Reply {
     body: { value: rows },
     headers: next
       ? {
-          "x-ms-continuation-NextPartitionKey": "apikey",
-          "x-ms-continuation-NextRowKey": next,
+          "x-ms-continuation-NextPartitionKey": marker("apikey"),
+          "x-ms-continuation-NextRowKey": marker(next),
         }
       : {},
   };
@@ -93,14 +103,14 @@ describe("key Table inventory (#218)", () => {
       {
         $filter: "PartitionKey eq 'apikey'",
         $top: "2",
-        NextPartitionKey: "apikey",
-        NextRowKey: id("c"),
+        NextPartitionKey: marker("apikey"),
+        NextRowKey: marker(id("c")),
       },
       {
         $filter: "PartitionKey eq 'apikey'",
         $top: "2",
-        NextPartitionKey: "apikey",
-        NextRowKey: id("c"),
+        NextPartitionKey: marker("apikey"),
+        NextRowKey: marker(id("c")),
       },
     ]);
     // Only the table was read: every request is a GET.
@@ -178,7 +188,7 @@ describe("key Table inventory (#218)", () => {
     const rest = await scanKeyInventory(resumed.client, {
       continuation: stopped.continuation,
     });
-    expect(query(resumed.requests[0]!.url).NextRowKey).toBe(id("d"));
+    expect(query(resumed.requests[0]!.url).NextRowKey).toBe(marker(id("d")));
     expect(rest).toMatchObject({ coverage: "complete", continuation: null });
     expect(rest.entries.map((entry) => entry.keyId)).toEqual([id("d")]);
   });
@@ -198,7 +208,10 @@ describe("key Table inventory (#218)", () => {
     // Resuming asks for the dropped page again, not the one after it.
     expect(
       JSON.parse(Buffer.from(result.continuation!, "base64").toString()),
-    ).toEqual({ nextPartitionKey: "apikey", nextRowKey: id("b") });
+    ).toEqual({
+      nextPartitionKey: marker("apikey"),
+      nextRowKey: marker(id("b")),
+    });
 
     // A page larger than the $top asked for is not trusted to fit either.
     const oversized = scanner([
@@ -284,10 +297,10 @@ describe("key Table inventory (#218)", () => {
   });
 
   it("refuses a lost or corrupted continuation without a request", async () => {
-    const other = Buffer.from(
-      JSON.stringify({ nextPartitionKey: "other", nextRowKey: id("a") }),
+    const blank = Buffer.from(
+      JSON.stringify({ nextPartitionKey: "", nextRowKey: marker(id("a")) }),
     ).toString("base64");
-    for (const token of ["not base64 json", "e30=", "x".repeat(4096), other]) {
+    for (const token of ["not base64 json", "e30=", "x".repeat(4096), blank]) {
       const { client, requests } = scanner([]);
       expect(
         await scanKeyInventory(client, { continuation: token }),
