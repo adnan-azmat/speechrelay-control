@@ -90,3 +90,6 @@ onto its scripts, which works only because every page here renders on demand.
 A page made static (`○` in the build's route table), or a path added to the
 matcher's exclusions, would be served without the nonce policy; a static page
 would also have no nonce on its scripts for the policy to match.
+
+**Never roll production back to a deployment older than the #217 fence.**
+2026-09-26: deployment `dpl_3HhindANFQeUCRv3sYwobXkPBsQd` (`108c99f`) is the first that issues keys with `createOnce` and a `key_projections` row. Every older build issues with `put`, a Replace upsert that can overwrite a deletion's revocation, and writes no projection. Choose a rollback target from that deployment or later. A key issued without a projection is adopted by the daily repair pass, but an overwritten revocation is not repaired.
