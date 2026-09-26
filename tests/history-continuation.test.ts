@@ -159,7 +159,9 @@ describe("history continuation (#215)", () => {
     expect(store.reads.every((name) => name.includes(`/${id(500)}/`))).toBe(
       true,
     );
-  });
+    // 501 directories through PGlite took 4.84 s on green CI runs and 5.08 s
+    // on 2026-09-26, so the default five seconds is not a budget for it.
+  }, 60_000);
 
   it("1. thirty unknown directories: partial at 25, then complete", async () => {
     const { db, store } = await seed();
