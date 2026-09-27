@@ -27,6 +27,8 @@ afterEach(() => {
   delete process.env.KEYSTORE_FILE_PATH;
   delete process.env.KEYSTORE_BACKEND;
   delete process.env.PLAYGROUND_ORIGIN;
+  delete process.env.PLAYGROUND_SPEAKERS;
+  vi.restoreAllMocks();
   delete process.env.PLAYGROUND_TOKEN_TTL_SECONDS;
   delete process.env.PLAYGROUND_AUDIO_SECONDS;
   delete process.env.PLAYGROUND_GRANTS_PER_DAY;
@@ -190,7 +192,7 @@ describe("playground token route", () => {
     )[0];
     expect(record).toEqual(
       expect.objectContaining({
-        scopes: "asr,mode_mt,speakers_2,surface_playground",
+        scopes: "asr,mode_mt,speakers_8,surface_playground",
         quota_audio_seconds: 321,
         expires_at: body.expires_at,
       }),
@@ -226,7 +228,7 @@ describe("playground token route", () => {
         store_content: true,
         retention_seconds: 2592000,
       }),
-      scopes: "asr,mode_mt,speakers_2,store_content,surface_playground",
+      scopes: "asr,mode_mt,speakers_8,store_content,surface_playground",
     });
     await db.insert(playgroundSettings).values({
       provider: "google",
@@ -234,7 +236,7 @@ describe("playground token route", () => {
       retentionSeconds: 0,
     });
     const off = await issue();
-    expect(off.scopes).toBe("asr,mode_mt,speakers_2,surface_playground");
+    expect(off.scopes).toBe("asr,mode_mt,speakers_8,surface_playground");
     expect(off.body.store_content).toBe(false);
     expect(off.body).not.toHaveProperty("retention_seconds");
   });
@@ -512,3 +514,25 @@ describe("projection failure diagnostics (#221)", () => {
     expect(leaked).toEqual([]);
   });
 });
+
+it.each(["1", "5", "8", "0", "9", "2.5", "8x", "", "secret-value"])(
+  "bounds the configured playground speaker scope (%s)",
+  async (configured) => {
+    await seed();
+    const path = await enableStore();
+    process.env.PLAYGROUND_SPEAKERS = configured;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const response = await POST(request());
+    expect(response!.status).toBe(201);
+    const records = JSON.parse(await readFile(path, "utf8"));
+    const valid = /^[1-8]$/.test(configured);
+    expect(records[0].scopes).toBe(
+      `asr,mode_mt,speakers_${valid ? configured : "8"},surface_playground`,
+    );
+    expect(warn).toHaveBeenCalledTimes(valid ? 0 : 2);
+    if (!valid)
+      expect(warn).toHaveBeenCalledWith(
+        "Invalid PLAYGROUND_SPEAKERS; using default 8",
+      );
+  },
+);

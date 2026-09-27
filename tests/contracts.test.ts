@@ -35,7 +35,7 @@ const requiredTokenFields = [
 
 function assertTokenRecordContract(record: Record<string, unknown>) {
   expect(Object.keys(record).sort()).toEqual([...requiredTokenFields].sort());
-  expect(record.scopes).toBe("asr,mode_mt,speakers_2,surface_playground");
+  expect(record.scopes).toBe("asr,mode_mt,speakers_8,surface_playground");
 }
 
 function assertPlaygroundEntitlementPolicy(value: Record<string, unknown>) {
@@ -46,12 +46,12 @@ function assertPlaygroundEntitlementPolicy(value: Record<string, unknown>) {
     issued_scopes: [
       "asr",
       "mode_mt",
-      "speakers_2",
+      "speakers_8",
       "store_content",
       "surface_playground",
     ],
     lifetime_audio_seconds: 3600,
-    max_expected_speakers: 2,
+    max_expected_speakers: 8,
     scope: "asr",
     store_content: true,
     token_ttl_seconds: 600,

@@ -45,10 +45,15 @@ class KeyNotPublished extends Error {}
 // The contract's playground issued_scopes, in its order. store_content is
 // issued only to an account that records sessions.
 function playgroundScopes(storeContent: boolean) {
+  const configured = process.env.PLAYGROUND_SPEAKERS;
+  const valid = configured !== undefined && /^[1-8]$/.test(configured);
+  if (configured !== undefined && !valid) {
+    console.warn("Invalid PLAYGROUND_SPEAKERS; using default 8");
+  }
   return [
     "asr",
     "mode_mt",
-    "speakers_2",
+    `speakers_${valid ? configured : "8"}`,
     ...(storeContent ? ["store_content"] : []),
     "surface_playground",
   ].join(",");
@@ -135,7 +140,7 @@ export async function POST(request: Request) {
     quota_audio_seconds: access.config.audioSeconds,
     consumed_audio_seconds: 0,
     expires_at: expiresStamp,
-    // The worker enforces mode_mt and speakers_2 (#87). surface_playground
+    // The worker enforces mode_mt and the configured speaker scope (#87). surface_playground
     // makes it store content under this key, not under project_id, which every
     // organization member can list (#103). store_content is added below only
     // when this account records sessions.
