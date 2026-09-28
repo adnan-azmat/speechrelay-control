@@ -62,7 +62,8 @@ export function SessionAudio({ src }: { src: string }) {
       playAsked.current ||= play;
       return;
     }
-    if (buffered(audio)) return;
+    // Before the first load there is no link yet: the browser signs one now.
+    if (signedAt.current === 0 || buffered(audio)) return;
     if (Date.now() - signedAt.current > LINK_LIFETIME_MS) resign(audio, play);
   }
 
