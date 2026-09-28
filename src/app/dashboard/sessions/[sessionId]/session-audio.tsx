@@ -62,7 +62,7 @@ export function SessionAudio({ src }: { src: string }) {
       playAsked.current ||= play;
       return;
     }
-    // Before the first load there is no link yet: the browser signs one now.
+    // Before the first fetch there is no link yet: the browser signs one now.
     if (signedAt.current === 0 || buffered(audio)) return;
     if (Date.now() - signedAt.current > LINK_LIFETIME_MS) resign(audio, play);
   }
@@ -76,7 +76,10 @@ export function SessionAudio({ src }: { src: string }) {
         preload="none"
         src={src}
         aria-label="Session audio"
-        onLoadStart={() => {
+        // The link is signed when the source is fetched, just before its
+        // metadata arrives. Not loadstart: with preload="none" that fires
+        // before hydration, so React never saw it (live, #267).
+        onLoadedMetadata={() => {
           signedAt.current = Date.now();
         }}
         onPlay={() => beforeFetch(true)}
