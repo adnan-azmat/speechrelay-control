@@ -96,3 +96,6 @@ would also have no nonce on its scripts for the policy to match.
 
 **Azure Table continuation markers are opaque, not the keys they point at.**
 2026-09-26 (#218): the service's `x-ms-continuation-NextPartitionKey` is an encoded marker (`1!8!YXBpa2V5` for `apikey`), and the SDK wraps it in its base64 JSON token. A check that the token named `"apikey"` passed every offline test, whose fake sent the literal key, and refused the production table's first token, so the one authorized live scan could not resume. Fakes send `marker(...)` in `tests/keystore-inventory.test.ts`; validate a token's shape, never its contents.
+
+**Key issuance has no idempotency key yet; add one before the API opens.**
+A retried `POST /api/projects/<id>/keys` or `/api/playground/token` issues a second key, and a client that lost the 201 cannot get its token again (it is returned once, by design). The playground bounds this with its daily grant count and fixed expiry, and a key whose request failed after its first transaction is revoked. API issuance is refused today (#190); before it opens, add a request id scoped to user, organization, project and surface whose retry reports the first outcome without a second token (`docs/designs/key-projection-recovery.md`, #217).

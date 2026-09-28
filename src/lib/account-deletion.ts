@@ -242,6 +242,22 @@ async function finalizeAccountDeletion(
   if (scope.blocked)
     return { status: "blocked", reason: "organization_members" };
 
+  const unrevoked = scope.apiKeyRows.some((row) => row.revokedAt === null);
+  if (unrevoked) return { status: "pending" };
+  // Deletion finishes only once no key of the account can still be published
+  // or is waiting for its store revocation.
+  const unsettled = await db
+    .select({ keyId: keyProjections.keyId })
+    .from(keyProjections)
+    .where(
+      and(
+        accountKeys(userId, scope),
+        inArray(keyProjections.state, ["prepared", "active", "revoke_pending"]),
+      ),
+    )
+    .limit(1);
+  if (unsettled[0]) return { status: "pending" };
+
   const intents =
     scope.owners.length === 0
       ? []
@@ -262,23 +278,15 @@ async function finalizeAccountDeletion(
       .filter((intent) => intent.completedAt !== null)
       .map((intent) => intent.owner),
   );
+  // A request whose store revocation failed returned before recording its
+  // content deletion; with every key now revoked, record it here so the
+  // deletion goes on without the member asking again (#217).
+  const recorded = new Set(intents.map((intent) => intent.owner));
+  if (scope.owners.some((owner) => !recorded.has(owner))) {
+    await prepareContentDeletion(db, userId, scope, now);
+    return { status: "pending" };
+  }
   if (completeOwners.size !== scope.owners.length) return { status: "pending" };
-
-  const unrevoked = scope.apiKeyRows.some((row) => row.revokedAt === null);
-  if (unrevoked) return { status: "pending" };
-  // Deletion finishes only once no key of the account can still be published
-  // or is waiting for its store revocation.
-  const unsettled = await db
-    .select({ keyId: keyProjections.keyId })
-    .from(keyProjections)
-    .where(
-      and(
-        accountKeys(userId, scope),
-        inArray(keyProjections.state, ["prepared", "active", "revoke_pending"]),
-      ),
-    )
-    .limit(1);
-  if (unsettled[0]) return { status: "pending" };
 
   await db.transaction(async (tx) => {
     await tx

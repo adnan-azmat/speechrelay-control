@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GET as runCron } from "@/app/api/cron/content-retention/route";
 import { POST } from "@/app/api/playground/token/route";
+import { getDb } from "@/db/client";
 import {
   accounts,
   keyProjections,
@@ -32,6 +34,10 @@ async function fileStore() {
   const path = join(await mkdtemp(join(tmpdir(), "srk-fence-")), "keys.json");
   return { path, store: new FileKeyStore(path) };
 }
+
+/** What a console call would show, objects included. */
+const printed = (value: unknown) =>
+  typeof value === "string" ? value : JSON.stringify(value);
 
 const written = async (path: string) =>
   JSON.parse(await readFile(path, "utf8")) as Array<Record<string, unknown>>;
@@ -227,5 +233,251 @@ describe("the key fence (#217)", () => {
     expect(await written(path)).toEqual([
       { key_id: keyId, revoked_at: "2026-09-26T12:00:00.000000+00:00" },
     ]);
+  });
+});
+
+describe("the revoke-only repair (#218)", () => {
+  const now = new Date("2026-09-28T03:00:00Z");
+  const hoursAgo = (hours: number) =>
+    new Date(now.getTime() - hours * 60 * 60 * 1000);
+
+  async function pending(keyId: string, nextAttemptAt: Date, attempts = 0) {
+    await getDb().insert(keyProjections).values({
+      keyId,
+      surface: "api",
+      state: "revoke_pending",
+      revokeStamp: "2026-09-20T00:00:00.000000+00:00",
+      nextAttemptAt,
+      attempts,
+    });
+  }
+
+  it("a key that keeps failing cannot starve one due before it", async () => {
+    await freshDb();
+    const { path, store } = await fileStore();
+    // "a…" sorts first by id, fails every day, and has backed off to the
+    // 24-hour cap, so each daily pass finds it due again. "b…" has been due
+    // since yesterday. The pass's budget allows one store call.
+    const failing = "a".repeat(16);
+    const waiting = "b".repeat(16);
+    await pending(failing, now, 12);
+    await pending(waiting, hoursAgo(23));
+    let calls = 0;
+    const revoke = store.revoke.bind(store);
+    vi.spyOn(store, "revoke").mockImplementation(async (keyId, stamp) => {
+      calls += 1;
+      if (keyId === failing)
+        throw Object.assign(new Error("x"), { statusCode: 503 });
+      return revoke(keyId, stamp);
+    });
+    vi.spyOn(keyStore, "getKeyStore").mockResolvedValue(store);
+
+    expect(await repairKeyProjections(now, () => calls >= 1)).toMatchObject({
+      revoked: 1,
+      failed: 0,
+    });
+    expect(await written(path)).toEqual([
+      { key_id: waiting, revoked_at: "2026-09-20T00:00:00.000000+00:00" },
+    ]);
+  });
+
+  it("a crash after the store revoke is replayed with the same stamp", async () => {
+    const { db } = await freshDb();
+    const { path, store } = await fileStore();
+    const keyId = "c".repeat(16);
+    await pending(keyId, hoursAgo(1));
+    const revoke = vi.spyOn(store, "revoke");
+    vi.spyOn(keyStore, "getKeyStore").mockResolvedValue(store);
+    // The store write lands, then the transaction that records it fails.
+    vi.spyOn(db, "transaction").mockRejectedValueOnce(new Error("lost"));
+
+    await expect(repairKeyProjections(now)).rejects.toThrow("lost");
+    const [stuck] = await db.select().from(keyProjections);
+    expect(stuck).toMatchObject({ state: "revoke_pending", attempts: 0 });
+
+    expect(await repairKeyProjections(now)).toMatchObject({ revoked: 1 });
+    expect(revoke.mock.calls).toEqual([
+      [keyId, "2026-09-20T00:00:00.000000+00:00"],
+      [keyId, "2026-09-20T00:00:00.000000+00:00"],
+    ]);
+    expect(await written(path)).toEqual([
+      { key_id: keyId, revoked_at: "2026-09-20T00:00:00.000000+00:00" },
+    ]);
+    const [done] = await db.select().from(keyProjections);
+    expect(done).toMatchObject({ state: "revoked", nextAttemptAt: null });
+  });
+
+  it("a failing store's error text reaches neither the log nor the response", async () => {
+    await freshDb();
+    const keyId = "d".repeat(16);
+    await pending(keyId, hoursAgo(1));
+    const secret =
+      "DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=c2VjcmV0LWtleQ==";
+    const token = `srk_${keyId}_${"e".repeat(32)}`;
+    vi.spyOn(keyStore, "getKeyStore").mockResolvedValue({
+      list: async () => [],
+      put: async () => {},
+      createOnce: async () => true,
+      revoke: async () => {
+        throw Object.assign(new Error(`${secret} rejected ${token}`), {
+          statusCode: 403,
+        });
+      },
+    });
+    vi.stubEnv("CRON_SECRET", "test-secret");
+    const output = [
+      vi.spyOn(console, "info").mockImplementation(() => {}),
+      vi.spyOn(console, "error").mockImplementation(() => {}),
+      vi.spyOn(console, "warn").mockImplementation(() => {}),
+      vi.spyOn(console, "log").mockImplementation(() => {}),
+    ];
+
+    const response = await runCron(
+      new Request("https://control.example/api/cron/content-retention", {
+        headers: { authorization: "Bearer test-secret" },
+      }),
+    );
+    const body = await response.text();
+    expect(JSON.parse(body).keyRepair).toMatchObject({
+      failed: 1,
+      lastFailure: { class: "unauthorized", status: 403 },
+    });
+    const everything = [
+      body,
+      ...output.flatMap((spy) => spy.mock.calls.flat().map(printed)),
+    ].join("\n");
+    for (const leaked of [secret, "AccountKey", token, "srk_", keyId])
+      expect(everything).not.toContain(leaked);
+  });
+});
+
+describe("token route failure boundaries (#217)", () => {
+  type Boundary = {
+    name: string;
+    inject: (db: Awaited<ReturnType<typeof seed>>, store: FileKeyStore) => void;
+    /** The store after the request, as `[revoked?]` per record. */
+    store: boolean[];
+    projection: string[];
+  };
+
+  // The first transaction records the grant and the prepared projection; a
+  // second one activates. A lost COMMIT acknowledgement is the transaction
+  // committing and the driver reporting an error anyway.
+  const boundaries: Boundary[] = [
+    {
+      name: "the first transaction fails",
+      inject: (db) => {
+        vi.spyOn(db, "transaction").mockRejectedValueOnce(
+          Object.assign(new Error("connection reset"), { code: "08006" }),
+        );
+      },
+      store: [],
+      projection: [],
+    },
+    {
+      name: "the first COMMIT's acknowledgement is lost",
+      inject: (db) => {
+        const real = db.transaction.bind(db);
+        vi.spyOn(db, "transaction").mockImplementationOnce(async (run) => {
+          await real(run);
+          throw Object.assign(new Error("connection reset"), { code: "08006" });
+        });
+      },
+      store: [],
+      projection: ["prepared"],
+    },
+    {
+      name: "the create writes, then throws",
+      inject: (_db, store) => {
+        const create = store.createOnce.bind(store);
+        vi.spyOn(store, "createOnce").mockImplementationOnce(async (record) => {
+          await create(record);
+          // An SDK error can echo the entity it was sent.
+          throw Object.assign(
+            new Error(`insert failed: ${JSON.stringify(record)}`),
+            { code: "ECONNRESET" },
+          );
+        });
+      },
+      store: [true],
+      projection: ["revoked"],
+    },
+    {
+      name: "the activation fails",
+      inject: (db) => {
+        const real = db.transaction.bind(db);
+        vi.spyOn(db, "transaction")
+          .mockImplementationOnce((run) => real(run))
+          .mockRejectedValueOnce(
+            Object.assign(new Error("deadlock"), { code: "40P01" }),
+          );
+      },
+      store: [true],
+      projection: ["revoked"],
+    },
+  ];
+
+  it.each(boundaries)(
+    "$name: no token, the key ends revoked or unpublished, nothing secret logged",
+    async ({ inject, store: expectedStore, projection }) => {
+      const db = await seed();
+      const { path, store } = await fileStore();
+      vi.spyOn(keyStore, "getKeyStore").mockResolvedValue(store);
+      const records: Array<{ salt: string; digest: string }> = [];
+      const create = store.createOnce.bind(store);
+      vi.spyOn(store, "createOnce").mockImplementation(async (record) => {
+        records.push(record);
+        return create(record);
+      });
+      inject(db, store);
+      const output = [
+        vi.spyOn(console, "error").mockImplementation(() => {}),
+        vi.spyOn(console, "info").mockImplementation(() => {}),
+        vi.spyOn(console, "warn").mockImplementation(() => {}),
+        vi.spyOn(console, "log").mockImplementation(() => {}),
+      ];
+
+      const response = await POST(tokenRequest());
+      expect(response!.status).toBe(500);
+      const body = await response!.text();
+      const stored = await written(path).catch(() => []);
+      expect(stored.map((record) => record.revoked_at !== null)).toEqual(
+        expectedStore,
+      );
+      expect(
+        (await db.select().from(keyProjections)).map((row) => row.state),
+      ).toEqual(projection);
+
+      const everything = [
+        body,
+        ...output.flatMap((spy) => spy.mock.calls.flat().map(printed)),
+      ].join("\n");
+      expect(everything).not.toContain("srk_");
+      for (const record of records) {
+        expect(everything).not.toContain(record.salt);
+        expect(everything).not.toContain(record.digest);
+      }
+    },
+  );
+
+  it("a key whose COMMIT acknowledgement was lost is revoked by the repair, never published", async () => {
+    const db = await seed();
+    const { path, store } = await fileStore();
+    vi.spyOn(keyStore, "getKeyStore").mockResolvedValue(store);
+    boundaries[1]!.inject(db, store);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await POST(tokenRequest()))!.status).toBe(500);
+
+    const later = new Date(Date.now() + 16 * 60 * 1000);
+    expect(await repairKeyProjections(later)).toMatchObject({
+      abandoned: 1,
+      revoked: 1,
+    });
+    const [grant] = await db.select().from(playgroundGrants);
+    expect(await written(path)).toEqual([
+      { key_id: grant!.keyId, revoked_at: expect.any(String) },
+    ]);
+    // The grant stays charged until it expires; nothing released it early.
+    expect(grant!.state).toBe("pending");
   });
 });

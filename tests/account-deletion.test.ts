@@ -25,7 +25,6 @@ import {
   requestAccountDeletion,
 } from "@/lib/account-deletion";
 import { runRetentionSweep } from "@/lib/retention-sweep";
-import { repairKeyProjections } from "@/lib/key-projections";
 import * as keyStore from "@/lib/keystore";
 import { FileKeyStore } from "@/lib/keystore/file-store";
 import { digest, formatTimestamp } from "@/lib/keystore";
@@ -274,7 +273,7 @@ describe("account deletion", () => {
   });
 
   it("waits for a revocation the store refused, then keeps the key ids", async () => {
-    const { db, store, storePath, keyPath } = await seed();
+    const { db, store, storePath, keyPath, projectId } = await seed();
     const files = new FileKeyStore(storePath);
     const refuse = vi
       .spyOn(files, "revoke")
@@ -289,17 +288,24 @@ describe("account deletion", () => {
       (await db.select().from(keyProjections)).map((row) => row.state),
     ).toEqual(["revoke_pending", "revoke_pending"]);
 
-    // The daily repair completes the revocations with no request from anyone.
+    expect(await db.select().from(contentDeletions)).toEqual([]);
+
+    // The daily sweep completes the revocations and then records the content
+    // deletion the refused request skipped, with no request from anyone.
     refuse.mockRestore();
-    expect(await repairKeyProjections(AFTER_GRACE)).toMatchObject({
-      revoked: 2,
-      failed: 0,
-    });
-    // A refused revocation returns before content deletion is recorded, so
-    // the member's next request carries it on.
-    expect(await requestAccountDeletion("user-a", store, AFTER_GRACE)).toEqual({
-      status: "pending",
-    });
+    const sweep = await runRetentionSweep(store, AFTER_GRACE);
+    expect(sweep.keyRepair).toMatchObject({ revoked: 2, failed: 0 });
+    const intents = await db
+      .select({ owner: contentDeletions.owner })
+      .from(contentDeletions)
+      .where(eq(contentDeletions.sessionId, ""));
+    expect(new Set(intents.map((row) => row.owner))).toEqual(
+      new Set(["play-key", projectId]),
+    );
+    expect(
+      (await db.select().from(storedSessions)).every((row) => row.deletedAt),
+    ).toBe(true);
+    expect(sweep.accountDeletionsFinalized).toBe(0);
     await db.update(contentDeletions).set({ completedAt: AFTER_GRACE });
     expect(await finalizePendingAccountDeletions(AFTER_GRACE)).toMatchObject({
       finalized: 1,

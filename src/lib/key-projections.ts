@@ -154,7 +154,7 @@ export async function completeRevocations(
   } = { revoked: 0, failed: 0 };
   if (keyIds.length === 0) return result;
   const db = getDb();
-  const rows = await db
+  const found = await db
     .select({
       keyId: keyProjections.keyId,
       revokeStamp: keyProjections.revokeStamp,
@@ -166,9 +166,17 @@ export async function completeRevocations(
         inArray(keyProjections.keyId, keyIds),
         eq(keyProjections.state, "revoke_pending"),
       ),
-    )
-    .orderBy(asc(keyProjections.keyId));
-  if (rows.length === 0) return result;
+    );
+  if (found.length === 0) return result;
+  // In the caller's order: the repair pass lists the longest-due key first,
+  // and re-sorting by id let a key that fails on every pass spend the budget
+  // ahead of keys waiting behind it, day after day (#218).
+  const byId = new Map(found.map((row) => [row.keyId, row]));
+  const rows = keyIds.flatMap((keyId) => {
+    const row = byId.get(keyId);
+    byId.delete(keyId);
+    return row ? [row] : [];
+  });
   const store = await getKeyStore();
   for (const row of rows) {
     if (expired()) break;
