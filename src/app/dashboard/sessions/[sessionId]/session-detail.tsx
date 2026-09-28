@@ -5,7 +5,12 @@ import {
   modeLabel,
   retentionLabel,
 } from "@/lib/dashboard/presentation";
-import { clockLabel, speakerName, speakerSlot } from "@/lib/transcript";
+import {
+  clockLabel,
+  speakerName,
+  speakerSlot,
+  turnsAreTimed,
+} from "@/lib/transcript";
 import styles from "../../dashboard.module.css";
 import { LocalTime } from "../../local-time";
 import { DeletableSession } from "./deletable-session";
@@ -37,6 +42,7 @@ function SpeakerMark({ speaker }: { speaker: string }) {
 export function SessionDetail({ session }: { session: SessionDetailView }) {
   const base = `/api/sessions/${encodeURIComponent(session.session_id)}/download`;
   const speakers = [...new Set(session.turns.map((turn) => turn.speaker))];
+  const timed = turnsAreTimed(session.turns);
   // Words nobody was matched to are not another person.
   const named = speakers.filter((speaker) => speakerSlot(speaker) !== null);
   const speakerCount =
@@ -99,10 +105,12 @@ export function SessionDetail({ session }: { session: SessionDetailView }) {
                     <h3>
                       <SpeakerMark speaker={turn.speaker} />
                       {speakerName(turn.speaker)}
-                      <span className={styles.turnTime}>
-                        <span className={styles.srOnly}>at </span>
-                        {clockLabel(turn.start_s)}
-                      </span>
+                      {timed ? (
+                        <span className={styles.turnTime}>
+                          <span className={styles.srOnly}>at </span>
+                          {clockLabel(turn.start_s)}
+                        </span>
+                      ) : null}
                     </h3>
                     {/* Rendered as text, never as HTML. */}
                     <p>{turn.text}</p>

@@ -78,6 +78,15 @@ export function transcriptTurns(jsonl: string | null): TranscriptTurn[] {
   return turns;
 }
 
+/**
+ * Whether the turns say where in the recording each one starts. HEAT4 stores
+ * one final per speaker spanning the whole session (start 0, #267), so a
+ * time on each would read "0:00" everywhere and mean nothing.
+ */
+export function turnsAreTimed(turns: TranscriptTurn[]): boolean {
+  return turns.some((turn) => turn.start_s > 0);
+}
+
 /** The playground's names: `speaker_0` is "Speaker 1" (play `speakerName`). */
 export function speakerName(speaker: string): string {
   if (speaker === "unknown") return "Unknown speaker";
@@ -106,10 +115,12 @@ export function clockLabel(seconds: number): string {
  * as in the playground's own download.
  */
 export function transcriptText(jsonl: string | null): string {
-  return transcriptTurns(jsonl)
+  const turns = transcriptTurns(jsonl);
+  const timed = turnsAreTimed(turns);
+  return turns
     .map(
       (turn) =>
-        `${speakerName(turn.speaker)} (${clockLabel(turn.start_s)})\n${turn.text}`,
+        `${speakerName(turn.speaker)}${timed ? ` (${clockLabel(turn.start_s)})` : ""}\n${turn.text}`,
     )
     .join("\n\n");
 }
