@@ -3,47 +3,67 @@
 import { useRef, useState } from "react";
 import styles from "../../dashboard.module.css";
 
+// The source's signed URL is valid for 60 seconds (#105); refresh a little
+// before that so a request never races the expiry.
+const LINK_LIFETIME_MS = 50_000;
+
 /**
  * The session's audio player. Its source answers with a 303 to a signed URL
  * that expires 60 seconds after it is issued (#105), and the browser keeps
- * requesting that redirected URL for every seek and resume: after a pause of
- * more than a minute, playback failed with a network error (seen live,
- * #267). On such an error the player asks for its source again, which signs
- * a fresh URL, and returns to the same position, playing if it was playing.
- * One retry per failure, so audio that is really gone ends in a message.
+ * requesting that redirected URL for every seek and resume. Live (#267), a
+ * seek after a 75-second pause hung for about 38 seconds and failed with a
+ * network error. So before a play or seek that needs audio not yet buffered,
+ * once the link is old, the player asks for its source again (signing a
+ * fresh URL) and returns to the same position, playing if it was asked to.
+ * An error takes the same path once; a second failure without progress ends
+ * in a message, so audio that is really gone cannot loop.
  */
 export function SessionAudio({ src }: { src: string }) {
   const ref = useRef<HTMLAudioElement>(null);
-  const retrying = useRef(false);
-  const lastPlay = useRef(0);
-  const resuming = useRef(false);
+  const signedAt = useRef(0);
+  const retried = useRef(false);
+  // A play asked for while a fresh link loads (load() cancels it) is kept.
+  const resigning = useRef(false);
+  const playAsked = useRef(false);
   const [failed, setFailed] = useState(false);
 
-  function recover() {
-    const audio = ref.current;
-    if (!audio) return;
-    if (retrying.current) {
-      setFailed(true);
-      return;
-    }
-    retrying.current = true;
+  const buffered = (audio: HTMLAudioElement) => {
+    for (let i = 0; i < audio.buffered.length; i++)
+      if (
+        audio.buffered.start(i) <= audio.currentTime &&
+        audio.currentTime < audio.buffered.end(i) - 1
+      )
+        return true;
+    return false;
+  };
+
+  function resign(audio: HTMLAudioElement, play: boolean) {
     const position = audio.currentTime;
-    // A failed resume or seek pauses the element, so "was playing" is a play
-    // request in the last few seconds, not the current state.
-    const resume = !audio.paused || Date.now() - lastPlay.current < 5000;
+    resigning.current = true;
+    playAsked.current = play;
     audio.addEventListener(
       "loadedmetadata",
       () => {
+        resigning.current = false;
         audio.currentTime = position;
-        if (resume) {
-          resuming.current = true;
-          void audio.play().catch(() => {});
-        }
+        if (playAsked.current) void audio.play().catch(() => {});
       },
       { once: true },
     );
     audio.src = `${src}&signed=${Date.now()}`;
     audio.load();
+  }
+
+  // Before the browser reuses an expired link, not after it hangs on one.
+  function beforeFetch(play: boolean) {
+    const audio = ref.current;
+    if (!audio) return;
+    if (resigning.current) {
+      playAsked.current ||= play;
+      return;
+    }
+    if (buffered(audio)) return;
+    if (Date.now() - signedAt.current > LINK_LIFETIME_MS) resign(audio, play);
   }
 
   return (
@@ -55,18 +75,25 @@ export function SessionAudio({ src }: { src: string }) {
         preload="none"
         src={src}
         aria-label="Session audio"
-        onPlay={() => {
-          lastPlay.current = Date.now();
-          // The reader's own press earns a fresh retry; the player's own
-          // resume does not, so a source that keeps failing cannot loop.
-          if (resuming.current) resuming.current = false;
-          else retrying.current = false;
+        onLoadStart={() => {
+          signedAt.current = Date.now();
         }}
+        onPlay={() => beforeFetch(true)}
+        onSeeking={() => beforeFetch(!ref.current?.paused)}
         onPlaying={() => {
-          retrying.current = false;
+          retried.current = false;
           setFailed(false);
         }}
-        onError={recover}
+        onError={() => {
+          const audio = ref.current;
+          if (!audio) return;
+          if (retried.current) {
+            setFailed(true);
+            return;
+          }
+          retried.current = true;
+          resign(audio, true);
+        }}
       >
         Your browser cannot play this audio.{" "}
         <a href={src}>Download the audio</a> instead.
