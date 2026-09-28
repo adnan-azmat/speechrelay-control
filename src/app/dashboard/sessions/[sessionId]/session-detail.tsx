@@ -9,6 +9,7 @@ import { clockLabel, speakerName, speakerSlot } from "@/lib/transcript";
 import styles from "../../dashboard.module.css";
 import { LocalTime } from "../../local-time";
 import { DeletableSession } from "./deletable-session";
+import { SessionAudio } from "./session-audio";
 
 const transcriptStatusLabel = {
   none: "No transcript was stored for this session.",
@@ -58,16 +59,7 @@ export function SessionDetail({ session }: { session: SessionDetailView }) {
       >
         <h2 id="session-audio-heading">Audio</h2>
         {session.has_audio ? (
-          <audio
-            className={styles.player}
-            controls
-            preload="none"
-            src={`${base}?format=audio`}
-            aria-label="Session audio"
-          >
-            Your browser cannot play this audio.{" "}
-            <a href={`${base}?format=audio`}>Download the audio</a> instead.
-          </audio>
+          <SessionAudio src={`${base}?format=audio`} />
         ) : (
           <p>
             No audio is stored for this session, so there is nothing to play or
