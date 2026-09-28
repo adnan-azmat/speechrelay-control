@@ -108,19 +108,36 @@ describe("dashboard requests", () => {
     expect(fetchImpl).toHaveBeenCalledWith("/api/sessions?cursor=first-page");
   });
 
-  it("sends one delete for a double click and reports a rejected fetch as a failure", async () => {
+  it("sends one delete for a double click and never calls a lost response a failure", async () => {
     const fetchImpl = offline();
     const run = singleFlight();
     const clicks = await Promise.all([
       run("delete:a", () => deleteStoredSession("a", fetchImpl)),
       run("delete:a", () => deleteStoredSession("a", fetchImpl)),
     ]);
-    expect(clicks).toEqual([false, undefined]);
+    // The request may have reached the server, so "still stored" would be
+    // a guess (#267).
+    expect(clicks).toEqual(["uncertain", undefined]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     // The guard is released, so an explicit retry is possible.
     expect(
       await run("delete:a", () => deleteStoredSession("a", fetchImpl)),
-    ).toBe(false);
+    ).toBe("uncertain");
+  });
+
+  it("tells a deletion, an already-deleted session, a refusal and an unknown outcome apart", async () => {
+    // A 204 has no body, which Response.json cannot build.
+    const outcome = (status: number) =>
+      deleteStoredSession(
+        "a",
+        (async () => new Response(null, { status })) as unknown as typeof fetch,
+      );
+    expect(await outcome(204)).toBe("deleted");
+    // A repeated press, or another tab, already removed it.
+    expect(await outcome(404)).toBe("gone");
+    expect(await outcome(401)).toBe("authentication-required");
+    expect(await outcome(403)).toBe("rejected");
+    expect(await outcome(503)).toBe("uncertain");
   });
 
   it("guards issue and revoke actions with separate single-flight keys", async () => {
@@ -358,21 +375,24 @@ describe("history panel", () => {
     expect(html).not.toContain("28.211375");
   });
 
-  it("lists each session as one row whose actions name their session (#224)", () => {
+  it("lists each session as one row whose actions name their session (#224, #267)", () => {
     const html = render([row], "complete", { status: "complete", inserted: 0 });
     // A table squeezed the actions into a ~390px-tall row at 375px.
     expect(html).not.toContain("<table");
     for (const action of [
-      "Show transcript",
-      "Download text transcript",
-      "Download JSON transcript",
+      "Open transcript",
+      "Download transcript",
       "Download audio",
       "Delete session",
     ])
       expect(html).toContain(action);
+    // The transcript is read on the session's page, not as raw lines here.
+    expect(html).not.toContain("Show transcript");
     const started = html.match(/<time id="([^"]+)"/)?.[1];
     expect(started).toBeTruthy();
-    expect(html.split(`aria-describedby="${started}"`)).toHaveLength(6);
+    expect(html.split(`aria-describedby="${started}"`)).toHaveLength(5);
+    // The first press only asks; nothing deletes until it is confirmed.
+    expect(html).not.toContain("Delete permanently");
   });
 
   it("confirms an empty history only from a complete check (#215)", () => {

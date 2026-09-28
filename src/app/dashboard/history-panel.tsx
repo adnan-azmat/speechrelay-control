@@ -2,17 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  durationLabel,
-  modeLabel,
-  retentionLabel,
-} from "@/lib/dashboard/presentation";
+import { durationLabel, retentionLabel } from "@/lib/dashboard/presentation";
 import styles from "./dashboard.module.css";
+import { DeleteSession } from "./delete-session";
 import { LocalTime } from "./local-time";
 import {
-  deleteStoredSession,
   loadHistory,
-  loadTranscript,
   sessionsSignIn,
   singleFlight,
   type HistoryResult,
@@ -52,12 +47,6 @@ function syncNotice(
   };
 }
 
-type Transcript = {
-  sessionId: string;
-  state: "loading" | "failed" | "ready";
-  text: string;
-} | null;
-
 export function HistoryPanel({
   storageLive = false,
   initialHistory,
@@ -83,10 +72,8 @@ export function HistoryPanel({
   );
   const [authenticationRequired, setAuthenticationRequired] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState("");
-  const [failure, setFailure] = useState("");
-  const [transcript, setTranscript] = useState<Transcript>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const run = useRef(singleFlight()).current;
   const mounted = useRef(true);
 
@@ -156,58 +143,19 @@ export function HistoryPanel({
     setNextCursor(result.nextCursor);
   }
 
-  function markPending(key: string, on: boolean) {
-    setPending((current) => {
-      const next = new Set(current);
-      if (on) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-  }
-
-  async function remove(sessionId: string) {
-    setFailure("");
-    setNotice("Deleting session…");
-    markPending(sessionId, true);
-    const deleted = await run(`delete:${sessionId}`, () =>
-      deleteStoredSession(sessionId),
+  // The row and its buttons are gone, so focus moves to the list's heading
+  // rather than falling to the top of the page.
+  function removed(sessionId: string, outcome: "deleted" | "gone") {
+    setNotice(
+      outcome === "deleted"
+        ? "Session deleted."
+        : "That session had already been deleted.",
     );
-    if (deleted === undefined || !mounted.current) return;
-    markPending(sessionId, false);
-    if (!deleted) {
-      setNotice("");
-      setFailure(
-        "Could not delete the session. It is still stored; try again.",
-      );
-      return;
-    }
-    setNotice("Session deleted.");
     setSessions(
       (current) =>
         current?.filter((item) => item.session_id !== sessionId) ?? null,
     );
-    if (transcript?.sessionId === sessionId) setTranscript(null);
-  }
-
-  async function toggleTranscript(sessionId: string) {
-    if (transcript?.sessionId === sessionId) {
-      setTranscript(null);
-      return;
-    }
-    setTranscript({ sessionId, state: "loading", text: "" });
-    const text = await run(`transcript:${sessionId}`, () =>
-      loadTranscript(sessionId),
-    );
-    if (text === undefined || !mounted.current) return;
-    setTranscript((current) =>
-      current?.sessionId === sessionId
-        ? {
-            sessionId,
-            state: text === null ? "failed" : "ready",
-            text: text ?? "",
-          }
-        : current,
-    );
+    headingRef.current?.focus();
   }
 
   const hasRows = (sessions?.length ?? 0) > 0;
@@ -220,11 +168,12 @@ export function HistoryPanel({
   const showSync = storageLive && !loading && !loadFailed;
   return (
     <section aria-labelledby="session-history-heading">
-      <h2 id="session-history-heading">Session history</h2>
+      <h2 id="session-history-heading" ref={headingRef} tabIndex={-1}>
+        Session history
+      </h2>
       <p role="status" aria-live="polite">
         {loading ? "Loading session history…" : notice}
       </p>
-      {failure ? <p role="alert">{failure}</p> : null}
       {authenticationRequired ? (
         <p role="alert">
           Your sign-in has expired. Sign in again to check session history.{" "}
@@ -274,75 +223,64 @@ export function HistoryPanel({
       {sessions && sessions.length > 0 ? (
         // One rule-separated row per session, as in the key inventory (#173):
         // start time, facts, then actions, so nothing is squeezed into a
-        // table column at 375px (#224).
+        // table column at 375px (#224). Reading the transcript and playing
+        // the audio happen on the session's own page.
         <ul className={styles.sessionList}>
           {sessions.map((session) => {
             const id = session.session_id;
+            const href = `/dashboard/sessions/${encodeURIComponent(id)}`;
             const download = `/api/sessions/${encodeURIComponent(id)}/download`;
-            const open = transcript?.sessionId === id;
-            const panelId = `transcript-${encodeURIComponent(id)}`;
             // Every row repeats the same action names; the start time says
             // which session each one acts on.
             const startedId = `started-${encodeURIComponent(id)}`;
             return (
               <li key={id} className={styles.sessionRow}>
-                <Link
-                  href={`/dashboard/sessions/${encodeURIComponent(id)}`}
-                  className={styles.sessionLink}
-                >
-                  <LocalTime id={startedId} value={session.started_at} />
+                <Link href={href} className={styles.sessionLink}>
+                  <LocalTime
+                    id={startedId}
+                    value={session.started_at}
+                    compact
+                  />
                 </Link>
                 <dl className={styles.keyFacts}>
-                  <div>
-                    <dt>Mode</dt>
-                    <dd>{modeLabel(session.mode)}</dd>
-                  </div>
                   <div>
                     <dt>Audio</dt>
                     <dd>{durationLabel(session.audio_seconds)}</dd>
                   </div>
                   <div>
-                    <dt>Retention</dt>
+                    <dt>Kept for</dt>
                     <dd>{retentionLabel(session.retention_seconds)}</dd>
                   </div>
                 </dl>
                 <div className={styles.sessionActions}>
-                  <button
-                    type="button"
-                    aria-expanded={open}
-                    aria-controls={open ? panelId : undefined}
-                    aria-describedby={startedId}
-                    onClick={() => void toggleTranscript(id)}
-                  >
-                    {open ? "Hide transcript" : "Show transcript"}
-                  </button>
-                  <a href={download} aria-describedby={startedId}>
-                    Download text transcript
-                  </a>
-                  <a
-                    href={`${download}?format=json`}
+                  <Link
+                    href={href}
+                    className={styles.actionLink}
                     aria-describedby={startedId}
                   >
-                    Download JSON transcript
-                  </a>
-                  <a
-                    href={`${download}?format=audio`}
-                    aria-describedby={startedId}
-                  >
-                    Download audio
-                  </a>
-                  <button
-                    type="button"
-                    disabled={pending.has(id)}
-                    aria-describedby={startedId}
-                    onClick={() => void remove(id)}
-                  >
-                    {pending.has(id) ? "Deleting…" : "Delete session"}
-                  </button>
+                    {session.has_transcript === false
+                      ? "Open session"
+                      : "Open transcript"}
+                  </Link>
+                  {session.has_transcript === false ? null : (
+                    <a href={download} aria-describedby={startedId}>
+                      Download transcript
+                    </a>
+                  )}
+                  {session.has_audio === false ? null : (
+                    <a
+                      href={`${download}?format=audio`}
+                      aria-describedby={startedId}
+                    >
+                      Download audio
+                    </a>
+                  )}
+                  <DeleteSession
+                    sessionId={id}
+                    describedBy={startedId}
+                    onDeleted={(outcome) => removed(id, outcome)}
+                  />
                 </div>
-                {open ? (
-                  <TranscriptView id={panelId} transcript={transcript} />
-                ) : null}
               </li>
             );
           })}
@@ -362,40 +300,5 @@ export function HistoryPanel({
         <Link href="/dashboard/settings">Settings</Link>.
       </p>
     </section>
-  );
-}
-
-function TranscriptView({
-  id,
-  transcript,
-}: {
-  id: string;
-  transcript: NonNullable<Transcript>;
-}) {
-  if (transcript.state === "loading") {
-    return (
-      <p id={id} role="status">
-        Loading transcript…
-      </p>
-    );
-  }
-  if (transcript.state === "failed") {
-    return (
-      <p id={id} role="alert">
-        Could not load the transcript.
-      </p>
-    );
-  }
-  // Rendered as text, never as HTML. Focusable so a long transcript can be
-  // scrolled with the keyboard.
-  return (
-    <pre
-      id={id}
-      tabIndex={0}
-      aria-label="Transcript"
-      className={styles.transcript}
-    >
-      {transcript.text || "No transcript text was stored for this session."}
-    </pre>
   );
 }

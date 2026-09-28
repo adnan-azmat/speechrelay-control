@@ -13,6 +13,7 @@ import {
   users,
 } from "@/db/schema";
 import { loadSessionDetail } from "@/lib/dashboard/data";
+import { transcriptTurns } from "@/lib/transcript";
 import type { HistoryResult, SessionDetailView } from "@/lib/dashboard/types";
 import { freshDb } from "./helpers/db";
 
@@ -38,6 +39,7 @@ const session: SessionDetailView = {
   has_audio: true,
   source: "The playground",
   transcript_status: "stored",
+  turns: transcriptTurns(storedJsonl),
 };
 
 describe("session detail page", () => {
@@ -45,7 +47,7 @@ describe("session detail page", () => {
     const markup = renderToStaticMarkup(<SessionDetail session={session} />);
     expect(markup).toContain("The playground");
     expect(markup).toContain("Overlapping speech");
-    expect(markup).toContain("1 minute 30 seconds of audio");
+    expect(markup).toContain("1 minute 30 seconds of audio, 2 speakers.");
     expect(markup).toContain("30 days after it ran");
     expect(markup).toMatch(/dateTime="2026-09-07T03:00:00\.000Z"/);
     // The internal mode token and any key material stay out of the page.
@@ -56,21 +58,60 @@ describe("session detail page", () => {
     expect(markup).not.toMatch(/https?:\/\//);
   });
 
+  it("shows the stored transcript as named speaker turns, never wire names (#267)", () => {
+    const markup = renderToStaticMarkup(<SessionDetail session={session} />);
+    // Each turn: the speaker's mark, name and start time, then the words.
+    expect(markup).toMatch(
+      /data-speaker="0">.*Speaker 1.*0:00.*<p>Hello there\.<\/p>/,
+    );
+    expect(markup).toMatch(
+      /data-speaker="1">.*Speaker 2.*0:01.*<p>Hi, how are you\?<\/p>/,
+    );
+    expect(markup).not.toContain("speaker_0");
+    // Deletion is offered on the page, behind a confirmation.
+    expect(markup).toContain("Delete session");
+    expect(markup).not.toContain("Delete permanently");
+  });
+
+  it("escapes stored words rather than rendering them as markup", () => {
+    const hostile = transcriptTurns(
+      JSON.stringify({
+        type: "transcript.final",
+        speaker: "speaker_0",
+        start_s: 0,
+        end_s: 1,
+        text: "<img src=x onerror=alert(1)>",
+      }),
+    );
+    const markup = renderToStaticMarkup(
+      <SessionDetail session={{ ...session, turns: hostile }} />,
+    );
+    expect(markup).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(markup).not.toContain("<img");
+  });
+
   it("offers an in-page player and downloads when audio is stored", () => {
     const markup = renderToStaticMarkup(<SessionDetail session={session} />);
     expect(markup).toContain("<audio");
     expect(markup).toContain(
       "/api/sessions/a-playground/download?format=audio",
     );
-    expect(markup).toContain("Download text transcript");
-    expect(markup).toContain("Download JSON transcript");
+    expect(markup).toContain('href="/api/sessions/a-playground/download"');
+    expect(markup).toContain(
+      'href="/api/sessions/a-playground/download?format=json"',
+    );
     expect(markup).not.toContain("No audio is stored");
   });
 
   it("says why when no audio object is present", () => {
     const markup = renderToStaticMarkup(
       <SessionDetail
-        session={{ ...session, has_audio: false, transcript_status: "none" }}
+        session={{
+          ...session,
+          has_audio: false,
+          transcript_status: "none",
+          turns: [],
+        }}
       />,
     );
     expect(markup).not.toContain("<audio");
@@ -78,17 +119,20 @@ describe("session detail page", () => {
       "No audio is stored for this session, so there is nothing to play or download.",
     );
     expect(markup).toContain("No transcript was stored for this session.");
-    expect(markup).not.toContain("Download text transcript");
+    expect(markup).toContain("Nothing is stored for this session to download.");
+    expect(markup).not.toContain("/download");
   });
 
   it("distinguishes an empty transcript from a missing one", () => {
     const empty = renderToStaticMarkup(
-      <SessionDetail session={{ ...session, transcript_status: "empty" }} />,
+      <SessionDetail
+        session={{ ...session, transcript_status: "empty", turns: [] }}
+      />,
     );
     expect(empty).toContain(
       "A transcript was stored, but it has no completed speech.",
     );
-    expect(empty).toContain("Download JSON transcript");
+    expect(empty).toContain("?format=json");
   });
 
   it("makes each history row open its session", () => {
@@ -111,7 +155,6 @@ describe("session detail page", () => {
       <HistoryPanel storageLive initialHistory={history} />,
     );
     expect(markup).toContain('href="/dashboard/sessions/a-playground"');
-    expect(markup).toContain("Overlapping speech");
     expect(markup).not.toContain("mt_asr");
   });
 });
@@ -211,6 +254,10 @@ describe("session detail loader", () => {
       source: "The playground",
       has_audio: true,
       transcript_status: "stored",
+      turns: [
+        { speaker: "speaker_0", text: "Hello there." },
+        { speaker: "speaker_1", text: "Hi, how are you?" },
+      ],
     });
     await expect(
       loadSessionDetail("user-a", "a-project"),

@@ -1,4 +1,5 @@
 import type { RetentionSeconds } from "@/lib/retention";
+import type { TranscriptTurn } from "@/lib/transcript";
 
 export type HistorySession = {
   session_id: string;
@@ -6,6 +7,9 @@ export type HistorySession = {
   started_at: string;
   audio_seconds: number;
   retention_seconds: RetentionSeconds;
+  /** Absent from an older response; the row then offers both downloads. */
+  has_audio?: boolean;
+  has_transcript?: boolean;
 };
 
 /**
@@ -58,4 +62,6 @@ export type SessionDetailView = {
   has_audio: boolean;
   source: string;
   transcript_status: "none" | "empty" | "stored";
+  /** Completed speech in spoken order; empty unless the status is `stored`. */
+  turns: TranscriptTurn[];
 };

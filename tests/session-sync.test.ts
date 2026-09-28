@@ -207,7 +207,7 @@ describe("session content sync", () => {
         sessionParams,
       );
       expect(await text.text()).toBe(
-        "speaker_0: Hello there.\nspeaker_1: Hi, how are you?",
+        "Speaker 1 (0:00)\nHello there.\n\nSpeaker 2 (0:01)\nHi, how are you?",
       );
       const raw = await download(
         new Request(

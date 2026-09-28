@@ -86,28 +86,35 @@ function parseSyncProgress(value: unknown): SyncProgress | null {
   }
 }
 
+/**
+ * What a delete request established. `gone` is a 404: the session is not
+ * visible to this account any more, which a repeated press also produces, so
+ * the page treats it like a deletion. A lost response or a server error
+ * proves nothing either way (the delete may have been applied), so it is
+ * `uncertain`, never "still stored".
+ */
+export type DeleteOutcome =
+  | "deleted"
+  | "gone"
+  | "authentication-required"
+  | "rejected"
+  | "uncertain";
+
 export async function deleteStoredSession(
   sessionId: string,
   fetchImpl: Fetch = fetch,
-): Promise<boolean> {
+): Promise<DeleteOutcome> {
+  let status: number;
   try {
-    return (await fetchImpl(sessionUrl(sessionId), { method: "DELETE" })).ok;
+    status = (await fetchImpl(sessionUrl(sessionId), { method: "DELETE" }))
+      .status;
   } catch {
-    return false;
+    return "uncertain";
   }
-}
-
-/** The plain-text transcript, or null when it cannot be loaded. */
-export async function loadTranscript(
-  sessionId: string,
-  fetchImpl: Fetch = fetch,
-): Promise<string | null> {
-  try {
-    const response = await fetchImpl(`${sessionUrl(sessionId)}/download`);
-    return response.ok ? await response.text() : null;
-  } catch {
-    return null;
-  }
+  if (status >= 200 && status < 300) return "deleted";
+  if (status === 404) return "gone";
+  if (status === 401) return "authentication-required";
+  return status >= 500 ? "uncertain" : "rejected";
 }
 
 export type MutationResult<T> =

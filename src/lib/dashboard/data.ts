@@ -9,7 +9,7 @@ import type { HistoryResult, SessionDetailView } from "@/lib/dashboard/types";
 import { getSessionDetail, listSessions } from "@/lib/sessions";
 import { legacySync, syncSessionsForUser } from "@/lib/session-sync";
 import type { RetentionSeconds } from "@/lib/retention";
-import { transcriptText } from "@/lib/transcript";
+import { transcriptTurns } from "@/lib/transcript";
 
 export async function listOrganizations(user: SessionUser) {
   return getDb()
@@ -107,6 +107,7 @@ export async function loadSessionDetail(
 ): Promise<SessionDetailView | null> {
   const session = await getSessionDetail(userId, sessionId);
   if (!session) return null;
+  const turns = transcriptTurns(session.transcript_jsonl);
   return {
     session_id: session.session_id,
     mode: session.mode,
@@ -116,13 +117,14 @@ export async function loadSessionDetail(
     retention_seconds: session.retention_seconds,
     has_audio: session.has_audio,
     source: await sessionSource(session.surface, session.project_id),
-    transcript_status: transcriptStatus(session.transcript_jsonl),
+    transcript_status:
+      session.transcript_jsonl === null
+        ? "none"
+        : turns.length === 0
+          ? "empty"
+          : "stored",
+    turns,
   };
-}
-
-function transcriptStatus(jsonl: string | null): "none" | "empty" | "stored" {
-  if (jsonl === null) return "none";
-  return transcriptText(jsonl) === "" ? "empty" : "stored";
 }
 
 async function sessionSource(
@@ -161,6 +163,8 @@ export async function initialHistory(userId: string): Promise<HistoryResult> {
         started_at: session.started_at.toISOString(),
         audio_seconds: session.audio_seconds,
         retention_seconds: session.retention_seconds as RetentionSeconds,
+        has_audio: session.has_audio,
+        has_transcript: session.has_transcript,
       })),
       sync: legacySync(sync),
       syncProgress: sync,

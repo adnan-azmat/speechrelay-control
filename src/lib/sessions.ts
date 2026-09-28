@@ -41,6 +41,14 @@ const sessionFields = {
   started_at: storedSessions.startedAt,
   ended_at: storedSessions.endedAt,
   audio_seconds: storedSessions.audioSeconds,
+  // What a row can offer to play or download, without reading either (#267).
+  has_audio: sql<boolean>`${storedSessions.audioBlobPath} is not null`.mapWith(
+    Boolean,
+  ),
+  has_transcript:
+    sql<boolean>`${storedSessions.transcriptJsonl} is not null`.mapWith(
+      Boolean,
+    ),
   // The effective period, not the stored promise: a lowered setting shortens
   // existing sessions, and the sweep deletes them on this date, so history
   // must not show the longer one (#93 live pass, 2026-09-24).

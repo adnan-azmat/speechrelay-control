@@ -26,6 +26,21 @@ export function durationLabel(seconds: number): string {
 }
 
 /**
+ * A list row's start time: to the minute and without the zone, so it fits one
+ * line at 375px; the session's own page gives the full time and zone.
+ */
+export function compactDateTime(value: string | Date): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  return new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
+/**
  * A timestamp in the reader's own zone, with the zone named. Only safe on the
  * client, where the zone is the reader's rather than the server's.
  */

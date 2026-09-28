@@ -222,12 +222,24 @@ describe("sessions routes", () => {
         "audio_seconds",
         "ended_at",
         "expires_at",
+        "has_audio",
+        "has_transcript",
         "mode",
         "project_id",
         "retention_seconds",
         "session_id",
         "started_at",
         "surface",
+      ]);
+      // Whether a row can offer downloads, never the blob path itself (#267).
+      expect(
+        body.sessions.map(({ has_audio, has_transcript }) => [
+          has_audio,
+          has_transcript,
+        ]),
+      ).toEqual([
+        [true, true],
+        [true, false],
       ]);
     } finally {
       vi.useRealTimers();
@@ -302,7 +314,7 @@ describe("sessions routes", () => {
         'attachment; filename="a-playground.txt"',
       );
       expect(await transcript.text()).toBe(
-        "speaker_0: Hello there.\nspeaker_1: Hi, how are you?",
+        "Speaker 1 (0:00)\nHello there.\n\nSpeaker 2 (0:01)\nHi, how are you?",
       );
       const json = await download(
         request("/api/sessions/a-playground/download?format=json", "token-a"),
