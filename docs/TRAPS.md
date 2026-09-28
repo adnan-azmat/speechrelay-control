@@ -99,3 +99,9 @@ would also have no nonce on its scripts for the policy to match.
 
 **Key issuance has no idempotency key yet; add one before the API opens.**
 A retried `POST /api/projects/<id>/keys` or `/api/playground/token` issues a second key, and a client that lost the 201 cannot get its token again (it is returned once, by design). The playground bounds this with its daily grant count and fixed expiry, and a key whose request failed after its first transaction is revoked. API issuance is refused today (#190); before it opens, add a request id scoped to user, organization, project and surface whose retry reports the first outcome without a second token (`docs/designs/key-projection-recovery.md`, #217).
+
+**The strict page CSP governs every load a page makes, including a redirect to storage.**
+2026-09-28 (#267): `default-src 'self'` with no `media-src` blocked the session page's player, whose source is a 303 to a signed blob URL, so no stored recording could be played in the page for as long as the policy had been enforced; every test passed, because none plays audio in a browser. A new cross-origin fetch, media or frame target needs its directive in `csp-policy.mjs`, and a browser run that reads the console.
+
+**A signed audio link expires under the player, and `loadstart` fires before hydration.**
+2026-09-28 (#267): the player keeps requesting the 60-second signed URL it was redirected to, so a seek after a longer pause hung about 38 s and failed. `session-audio.tsx` re-signs before a fetch once the link is 50 s old. It times the link from `loadedmetadata`: with `preload="none"` the element's `loadstart` fires before React hydrates, so an `onLoadStart` handler never runs. Test playback past 60 s on production (`live/audio-expiry.mjs` in the workspace evidence), not only the first play.
