@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import nextConfig from "../next.config";
 import { proxy } from "@/proxy";
 import { siteHref } from "@/design/sites";
+import { strictPolicy } from "../csp-policy.mjs";
 
 // The header rules are the whole product of #125 and #160; assert on the config
 // the server actually serves rather than on a copy of the strings.
@@ -84,6 +85,19 @@ describe("the strict page policy (#228)", () => {
     expect(
       scriptDirective(page().headers.get("content-security-policy") ?? ""),
     ).not.toBe(script);
+  });
+
+  it("lets the session player load audio from the content account only (#267)", () => {
+    const media = (account: string | undefined) =>
+      strictPolicy("n", account)
+        .split("; ")
+        .find((part) => part.startsWith("media-src"));
+    expect(media("speechrelayartifacts")).toBe(
+      "media-src 'self' https://speechrelayartifacts.blob.core.windows.net",
+    );
+    // Unset, or anything that is not an account name, adds no origin.
+    expect(media(undefined)).toBe("media-src 'self'");
+    expect(media("x.evil.test; script-src *")).toBe("media-src 'self'");
   });
 
   it("keeps the form-action targets of the header", async () => {

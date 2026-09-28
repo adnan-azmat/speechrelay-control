@@ -14,16 +14,31 @@ export const FORM_ACTION = [
   "https://play.speechrelay.online",
 ].join(" ");
 
+// The session page's player plays a 303 to a short-lived signed URL on the
+// content storage account (#105), so media-src names that one origin; without
+// it `default-src 'self'` blocked every stored recording's playback (#267).
+// A value that is not a storage account name leaves media at 'self' rather
+// than putting arbitrary text into the policy.
+export function mediaSource(account) {
+  return typeof account === "string" && /^[a-z0-9]{3,24}$/.test(account)
+    ? `'self' https://${account}.blob.core.windows.net`
+    : "'self'";
+}
+
 // The strict policy every page is served with, from the proxy. Every page here
 // renders per request and is never cached, so a fresh nonce costs nothing,
 // and Next puts it on its own scripts when the request carries this policy.
 // OAuth is a top-level navigation after a form POST, so it is governed by
 // form-action, not connect-src; `connect-src 'self'` is the whole client-side
 // network surface.
-export function strictPolicy(nonce) {
+export function strictPolicy(
+  nonce,
+  contentAccount = process.env.AZURE_CONTENT_ACCOUNT,
+) {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}'`,
+    `media-src ${mediaSource(contentAccount)}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
