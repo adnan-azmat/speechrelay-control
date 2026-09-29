@@ -61,11 +61,9 @@ describe("session detail page", () => {
   it("shows the stored transcript as named speaker turns, never wire names (#267)", () => {
     const markup = renderToStaticMarkup(<SessionDetail session={session} />);
     // Each turn: the speaker's mark, name and start time, then the words.
+    // The pinned session is one overlapping stretch, so it shows as lanes.
     expect(markup).toMatch(
-      /data-speaker="0">.*Speaker 1.*0:00.*<p>Hello there\.<\/p>/,
-    );
-    expect(markup).toMatch(
-      /data-speaker="1">.*Speaker 2.*0:01.*<p>Hi, how are you\?<\/p>/,
+      /Speaking at the same time.*<ul class="[^"]*lanes[^"]*"><li class="[^"]*turn[^"]*" data-speaker="0">.*Speaker 1.*0:00.*<p>Hello there\. Good to see you\. How was it\?<\/p>.*data-speaker="1">.*Speaker 2.*0:01.*<p>Hi, how are you\?<\/p>/,
     );
     expect(markup).not.toContain("speaker_0");
     // Deletion is offered on the page, behind a confirmation.
@@ -254,9 +252,18 @@ describe("session detail loader", () => {
       source: "The playground",
       has_audio: true,
       transcript_status: "stored",
+      // The stored turns (#268), in spoken order.
       turns: [
-        { speaker: "speaker_0", text: "Hello there." },
-        { speaker: "speaker_1", text: "Hi, how are you?" },
+        {
+          speaker: "speaker_0",
+          text: "Hello there. Good to see you.",
+          start_s: 0.64,
+        },
+        { speaker: "speaker_1", text: "Hi,", start_s: 1.92 },
+        { speaker: "speaker_0", text: "How" },
+        { speaker: "speaker_1", text: "how are" },
+        { speaker: "speaker_0", text: "was it?" },
+        { speaker: "speaker_1", text: "you?" },
       ],
     });
     await expect(

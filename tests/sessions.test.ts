@@ -314,7 +314,8 @@ describe("sessions routes", () => {
         'attachment; filename="a-playground.txt"',
       );
       expect(await transcript.text()).toBe(
-        "Speaker 1 (0:00)\nHello there.\n\nSpeaker 2 (0:01)\nHi, how are you?",
+        // Finals only, as stored before #268: one block per speaker, untimed.
+        "Speaker 1\nHello there. Good to see you. How was it?\n\nSpeaker 2\nHi, how are you?",
       );
       const json = await download(
         request("/api/sessions/a-playground/download?format=json", "token-a"),

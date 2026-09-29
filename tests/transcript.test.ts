@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clockLabel,
+  conversationBlocks,
   speakerName,
   transcriptText,
   transcriptTurns,
@@ -79,5 +80,90 @@ describe("stored transcript turns (#267)", () => {
       ].join("\n"),
     );
     expect(text).toBe("Speaker 1\na\n\nSpeaker 2\nb");
+  });
+});
+
+const turn = (
+  speaker: string,
+  start_s: number,
+  text: string,
+  end_s = start_s,
+) => JSON.stringify({ type: "transcript.turn", speaker, start_s, end_s, text });
+
+describe("stored turns and overlap (#268, #270)", () => {
+  it("prefers the stored turns, in stored order, over the finals", () => {
+    const jsonl = [
+      final("speaker_0", 0, "a b", 0),
+      final("speaker_1", 0, "c", 1),
+      turn("speaker_1", 0.6, "c"),
+      turn("speaker_0", 3, "a b"),
+    ].join("\n");
+    expect(
+      transcriptTurns(jsonl).map(({ speaker, text }) => [speaker, text]),
+    ).toEqual([
+      ["speaker_1", "c"],
+      ["speaker_0", "a b"],
+    ]);
+  });
+
+  it("shows a plain exchange as turns and interleaved speech as lanes", () => {
+    const blocks = conversationBlocks(
+      transcriptTurns(
+        [
+          turn("speaker_0", 1, "hello"),
+          turn("speaker_1", 2, "hi there"),
+          // Past the 1.3 s gap: a new stretch where both talk at once.
+          turn("speaker_0", 5, "so"),
+          turn("speaker_1", 5.6, "wait"),
+          turn("speaker_0", 6.2, "anyway", 6.8),
+        ].join("\n"),
+      ),
+    );
+    expect(
+      blocks.map((block) => [
+        block.overlap,
+        block.items.map((item) => `${item.speaker}:${item.text}`),
+      ]),
+    ).toEqual([
+      [false, ["speaker_0:hello"]],
+      [false, ["speaker_1:hi there"]],
+      [true, ["speaker_0:so anyway", "speaker_1:wait"]],
+    ]);
+    expect(blocks[2]!.items[0]).toMatchObject({ start_s: 5, end_s: 6.8 });
+  });
+
+  it("keeps a long turn on its own inside a busy stretch", () => {
+    const long = Array.from({ length: 15 }, (_, index) => `w${index}`).join(
+      " ",
+    );
+    const blocks = conversationBlocks(
+      transcriptTurns(
+        [
+          turn("speaker_0", 1, "a"),
+          turn("speaker_1", 1.5, "b"),
+          turn("speaker_0", 2, long),
+          turn("speaker_1", 2.5, "c"),
+        ].join("\n"),
+      ),
+    );
+    expect(blocks.map((block) => block.overlap)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("writes an overlapping stretch into the download as the playground does", () => {
+    const text = transcriptText(
+      [
+        turn("speaker_0", 65, "a"),
+        turn("speaker_1", 65.5, "b"),
+        turn("speaker_0", 66, "c"),
+      ].join("\n"),
+    );
+    expect(text).toBe(
+      "Speaking at the same time:\nSpeaker 1 (1:05)\na c\nSpeaker 2 (1:05)\nb",
+    );
   });
 });

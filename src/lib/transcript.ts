@@ -1,6 +1,7 @@
 /**
  * A stored transcript as the reader sees it. The stored lines are the worker's
- * `transcript.final` wire events (pinned by contracts/v1
+ * `transcript.final` wire events and, since #268, one `transcript.turn` line
+ * per turn of the conversation (pinned by contracts/v1
  * stored_transcript_lines, #102); the detail page, the history panel and the
  * text download all read them through `transcriptTurns`, so every surface
  * names speakers and orders speech the same way. A partially written line is
@@ -14,9 +15,9 @@ export type TranscriptTurn = {
   text: string;
 };
 
-type Final = TranscriptTurn & { seq: number };
+type Stored = TranscriptTurn & { type: string; seq: number };
 
-function finals(jsonl: string): Final[] {
+function storedLines(jsonl: string): Stored[] {
   return jsonl.split("\n").flatMap((line, index) => {
     try {
       const event: unknown = JSON.parse(line);
@@ -24,7 +25,8 @@ function finals(jsonl: string): Final[] {
         typeof event === "object" &&
         event !== null &&
         "type" in event &&
-        event.type === "transcript.final" &&
+        (event.type === "transcript.final" ||
+          event.type === "transcript.turn") &&
         "speaker" in event &&
         "text" in event &&
         typeof event.speaker === "string" &&
@@ -40,6 +42,7 @@ function finals(jsonl: string): Final[] {
         const start = number("start_s", 0);
         return [
           {
+            type: event.type,
             speaker: event.speaker,
             start_s: start,
             end_s: number("end_s", start),
@@ -56,23 +59,28 @@ function finals(jsonl: string): Final[] {
 }
 
 /**
- * Completed speech in the order it was spoken. The worker emits a final when a
- * speaker's segment ends, so two people talking at once arrive out of start
- * order; sorting by start time (then emission order) restores the
- * conversation, and one speaker's consecutive finals read as one turn.
+ * Completed speech in the order it was spoken. A session stored since #268
+ * has the playground's own turns, already in spoken order. An older one has
+ * finals only: the worker emits a final when a speaker's segment ends, so two
+ * people talking at once arrive out of start order, and sorting by start time
+ * (then emission order) restores the conversation. Either way one speaker's
+ * consecutive lines read as one turn.
  */
 export function transcriptTurns(jsonl: string | null): TranscriptTurn[] {
-  const ordered = finals(jsonl ?? "").sort(
-    (a, b) => a.start_s - b.start_s || a.seq - b.seq,
-  );
+  const lines = storedLines(jsonl ?? "");
+  const stored = lines.filter((line) => line.type === "transcript.turn");
+  const ordered =
+    stored.length > 0
+      ? stored
+      : lines.sort((a, b) => a.start_s - b.start_s || a.seq - b.seq);
   const turns: TranscriptTurn[] = [];
-  for (const { seq: _seq, ...final } of ordered) {
+  for (const { type: _type, seq: _seq, ...line } of ordered) {
     const last = turns.at(-1);
-    if (last && last.speaker === final.speaker) {
-      last.text = `${last.text} ${final.text}`;
-      last.end_s = Math.max(last.end_s, final.end_s);
+    if (last && last.speaker === line.speaker) {
+      last.text = `${last.text} ${line.text}`;
+      last.end_s = Math.max(last.end_s, line.end_s);
     } else {
-      turns.push(final);
+      turns.push(line);
     }
   }
   return turns;
@@ -110,17 +118,84 @@ export function clockLabel(seconds: number): string {
 }
 
 /**
+ * One step of the conversation: a single turn, or, while two or more people
+ * talk at once, one lane per speaker in the order they first spoke in the
+ * stretch (the playground's result screen, #252, #270).
+ */
+export type TranscriptBlock = { overlap: boolean; items: TranscriptTurn[] };
+
+export const OVERLAP_LABEL = "Speaking at the same time";
+
+// Play's grouping (`groupTurns` in speechrelay-play `src/lib/transcript.ts`),
+// with the same interface choices: turns that follow each other within 1.3 s
+// form one stretch; a stretch is shown as lanes only when a speaker comes back
+// after someone else spoke; a turn of fifteen or more words stands alone.
+// Stored turns carry the positions play groups by, so a saved session splits
+// into the same stretches the live one did.
+const OVERLAP_GAP_S = 1.3;
+const SOLO_TURN_WORDS = 15;
+
+function interleaved(run: readonly TranscriptTurn[]): boolean {
+  const earlier = new Set<string>();
+  for (let index = 2; index < run.length; index++) {
+    earlier.add(run[index - 2]!.speaker);
+    const speaker = run[index]!.speaker;
+    if (speaker !== run[index - 1]!.speaker && earlier.has(speaker))
+      return true;
+  }
+  return false;
+}
+
+function lanes(run: TranscriptTurn[]): TranscriptTurn[] {
+  const bySpeaker = new Map<string, TranscriptTurn>();
+  for (const turn of run) {
+    const lane = bySpeaker.get(turn.speaker);
+    if (lane) {
+      lane.text = `${lane.text} ${turn.text}`;
+      lane.end_s = turn.end_s;
+    } else bySpeaker.set(turn.speaker, { ...turn });
+  }
+  return [...bySpeaker.values()];
+}
+
+/** Turns grouped as the playground shows them; untimed turns stay single. */
+export function conversationBlocks(turns: TranscriptTurn[]): TranscriptBlock[] {
+  if (!turnsAreTimed(turns))
+    return turns.map((turn) => ({ overlap: false, items: [turn] }));
+  const blocks: TranscriptBlock[] = [];
+  let run: TranscriptTurn[] = [];
+  const flush = () => {
+    if (interleaved(run)) blocks.push({ overlap: true, items: lanes(run) });
+    else for (const turn of run) blocks.push({ overlap: false, items: [turn] });
+    run = [];
+  };
+  for (const turn of turns) {
+    const solo = turn.text.split(/\s+/).length >= SOLO_TURN_WORDS;
+    const last = run.at(-1);
+    if (last && (solo || turn.start_s - last.end_s > OVERLAP_GAP_S)) flush();
+    if (solo) blocks.push({ overlap: false, items: [turn] });
+    else run.push(turn);
+  }
+  flush();
+  return blocks;
+}
+
+/**
  * The text download: one block per turn, the speaker and where it starts in
  * the recording, then what they said; blocks are separated by a blank line,
- * as in the playground's own download.
+ * and people talking at once follow one "Speaking at the same time:" line, as
+ * in the playground's own download.
  */
 export function transcriptText(jsonl: string | null): string {
   const turns = transcriptTurns(jsonl);
   const timed = turnsAreTimed(turns);
-  return turns
-    .map(
-      (turn) =>
-        `${speakerName(turn.speaker)}${timed ? ` (${clockLabel(turn.start_s)})` : ""}\n${turn.text}`,
+  const turnText = (turn: TranscriptTurn) =>
+    `${speakerName(turn.speaker)}${timed ? ` (${clockLabel(turn.start_s)})` : ""}\n${turn.text}`;
+  return conversationBlocks(turns)
+    .map((block) =>
+      block.overlap
+        ? [`${OVERLAP_LABEL}:`, ...block.items.map(turnText)].join("\n")
+        : turnText(block.items[0]!),
     )
     .join("\n\n");
 }

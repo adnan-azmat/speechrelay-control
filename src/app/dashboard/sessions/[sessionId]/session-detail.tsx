@@ -7,9 +7,12 @@ import {
 } from "@/lib/dashboard/presentation";
 import {
   clockLabel,
+  conversationBlocks,
+  OVERLAP_LABEL,
   speakerName,
   speakerSlot,
   turnsAreTimed,
+  type TranscriptTurn,
 } from "@/lib/transcript";
 import styles from "../../dashboard.module.css";
 import { LocalTime } from "../../local-time";
@@ -31,6 +34,28 @@ function SpeakerMark({ speaker }: { speaker: string }) {
     <span className={styles.speakerMark} aria-hidden="true">
       {slot === null ? "?" : SPEAKER_MARKS[slot]}
     </span>
+  );
+}
+
+function Turn({ turn, timed }: { turn: TranscriptTurn; timed: boolean }) {
+  return (
+    <li
+      className={styles.turn}
+      data-speaker={speakerSlot(turn.speaker) ?? "none"}
+    >
+      <h3>
+        <SpeakerMark speaker={turn.speaker} />
+        {speakerName(turn.speaker)}
+        {timed ? (
+          <span className={styles.turnTime}>
+            <span className={styles.srOnly}>at </span>
+            {clockLabel(turn.start_s)}
+          </span>
+        ) : null}
+      </h3>
+      {/* Rendered as text, never as HTML. */}
+      <p>{turn.text}</p>
+    </li>
   );
 }
 
@@ -96,26 +121,20 @@ export function SessionDetail({ session }: { session: SessionDetailView }) {
               tabIndex={0}
             >
               <ol>
-                {session.turns.map((turn, index) => (
-                  <li
-                    key={index}
-                    className={styles.turn}
-                    data-speaker={speakerSlot(turn.speaker) ?? "none"}
-                  >
-                    <h3>
-                      <SpeakerMark speaker={turn.speaker} />
-                      {speakerName(turn.speaker)}
-                      {timed ? (
-                        <span className={styles.turnTime}>
-                          <span className={styles.srOnly}>at </span>
-                          {clockLabel(turn.start_s)}
-                        </span>
-                      ) : null}
-                    </h3>
-                    {/* Rendered as text, never as HTML. */}
-                    <p>{turn.text}</p>
-                  </li>
-                ))}
+                {conversationBlocks(session.turns).map((block, index) =>
+                  block.overlap ? (
+                    <li key={index} className={styles.overlap}>
+                      <p className={styles.overlapLabel}>{OVERLAP_LABEL}</p>
+                      <ul className={styles.lanes}>
+                        {block.items.map((turn) => (
+                          <Turn key={turn.speaker} turn={turn} timed={timed} />
+                        ))}
+                      </ul>
+                    </li>
+                  ) : (
+                    <Turn key={index} turn={block.items[0]!} timed={timed} />
+                  ),
+                )}
               </ol>
             </div>
           </>
