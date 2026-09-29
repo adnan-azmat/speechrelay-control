@@ -105,3 +105,6 @@ A retried `POST /api/projects/<id>/keys` or `/api/playground/token` issues a sec
 
 **A signed audio link expires under the player, and `loadstart` fires before hydration.**
 2026-09-28 (#267): the player keeps requesting the 60-second signed URL it was redirected to, so a seek after a longer pause hung about 38 s and failed. `session-audio.tsx` re-signs before a fetch once the link is 50 s old. It times the link from `loadedmetadata`: with `preload="none"` the element's `loadstart` fires before React hydrates, so an `onLoadStart` handler never runs. Test playback past 60 s on production (`live/audio-expiry.mjs` in the workspace evidence), not only the first play.
+
+**History lists at most `MAX_SCAN_PAGES` keys per view, and an account has three per grant.**
+2026-09-29 (#269): beginning a traversal clears `completed_at`, so claiming more due keys than the page cap can list turned finished keys unfinished and every view read `partial` from 12 keys (four grants). `turn()` leaves a completed key alone once the cap is spent. A change to claiming or traversal needs `tests/history-budget.test.ts`, which steps past the cooldown with more keys than the cap.
