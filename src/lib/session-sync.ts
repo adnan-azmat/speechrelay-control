@@ -287,7 +287,14 @@ async function nextDueKey(db: Db, scope: Scope) {
 async function turn(run: Run, claim: Claim) {
   const { db } = run;
   if (claim.due && claim.restartRequired) await restartScan(db, claim);
-  else if (claim.due && claim.completed) await beginTraversal(db, claim);
+  else if (claim.due && claim.completed) {
+    // Beginning a traversal clears its completion, so one the page cap cannot
+    // list this request would turn a finished key into an unfinished one, and
+    // with more than MAX_SCAN_PAGES due keys every view read `partial` (#269).
+    // Left alone it counts as finished, like a key in its cooldown.
+    if (run.pages >= MAX_SCAN_PAGES) claim.due = false;
+    else await beginTraversal(db, claim);
+  }
 
   const remaining = MAX_SYNC_ATTEMPTS - run.attempts;
   // With one attempt left, alternate between deferred work and the page so
