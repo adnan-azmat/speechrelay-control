@@ -251,6 +251,17 @@
   border-block: 1px solid var(--color-border);
 }
 
+/* The region's own border already closes a stretch at either end. */
+.conversation ol > .overlap:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.conversation ol > .overlap:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .overlapLabel {
   margin: 0 0 var(--space-2);
   color: var(--color-muted);
