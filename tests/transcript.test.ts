@@ -4,6 +4,7 @@ import {
   conversationBlocks,
   speakerName,
   transcriptText,
+  turnStart,
   transcriptTurns,
 } from "@/lib/transcript";
 
@@ -164,6 +165,43 @@ describe("stored turns and overlap (#268, #270)", () => {
     );
     expect(text).toBe(
       "Speaking at the same time:\nSpeaker 1 (1:05)\na c\nSpeaker 2 (1:05)\nb",
+    );
+  });
+});
+
+describe("where a turn starts in the recording (#271, #272)", () => {
+  const spoken = (
+    speaker: string,
+    start_s: number,
+    speech: number,
+    text: string,
+  ) =>
+    JSON.stringify({
+      type: "transcript.turn",
+      speaker,
+      start_s,
+      end_s: start_s,
+      speech_start_s: speech,
+      text,
+    });
+
+  it("is the words' own start when stored, else the published position", () => {
+    const turns = transcriptTurns(
+      [
+        spoken("speaker_0", 66.2, 64.9, "so"),
+        // Consecutive lines of one speaker read as one turn from its first word.
+        spoken("speaker_0", 67, 66.5, "anyway"),
+        turn("speaker_1", 70, "older line"),
+      ].join("\n"),
+    );
+    expect(turns.map(turnStart)).toEqual([64.9, 70]);
+    // Grouping still uses the published positions the playground used.
+    expect(turns[0]).toMatchObject({ start_s: 66.2, end_s: 67 });
+  });
+
+  it("puts the words' start in the download", () => {
+    expect(transcriptText(spoken("speaker_0", 66.2, 64.9, "so"))).toBe(
+      "Speaker 1 (1:04)\nso",
     );
   });
 });

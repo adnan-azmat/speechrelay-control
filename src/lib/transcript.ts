@@ -12,6 +12,8 @@ export type TranscriptTurn = {
   speaker: string;
   start_s: number;
   end_s: number;
+  /** Where its words begin in the recording, when the worker stored it (#271). */
+  speech_start_s?: number;
   text: string;
 };
 
@@ -40,12 +42,14 @@ function storedLines(jsonl: string): Stored[] {
             : fallback;
         };
         const start = number("start_s", 0);
+        const speech = number("speech_start_s", Number.NaN);
         return [
           {
             type: event.type,
             speaker: event.speaker,
             start_s: start,
             end_s: number("end_s", start),
+            ...(Number.isNaN(speech) ? {} : { speech_start_s: speech }),
             text: event.text.trim(),
             seq: number("seq", index),
           },
@@ -93,6 +97,16 @@ export function transcriptTurns(jsonl: string | null): TranscriptTurn[] {
  */
 export function turnsAreTimed(turns: TranscriptTurn[]): boolean {
   return turns.some((turn) => turn.start_s > 0);
+}
+
+/**
+ * Where a turn starts in the recording, as shown and as played from. A stored
+ * turn's `start_s` is when its words were published, which follows the speech
+ * by the partial latency (#271); its words' own start is exact when stored.
+ * Grouping keeps using `start_s`/`end_s`, the positions the playground used.
+ */
+export function turnStart(turn: TranscriptTurn): number {
+  return turn.speech_start_s ?? turn.start_s;
 }
 
 /** The playground's names: `speaker_0` is "Speaker 1" (play `speakerName`). */
@@ -190,7 +204,7 @@ export function transcriptText(jsonl: string | null): string {
   const turns = transcriptTurns(jsonl);
   const timed = turnsAreTimed(turns);
   const turnText = (turn: TranscriptTurn) =>
-    `${speakerName(turn.speaker)}${timed ? ` (${clockLabel(turn.start_s)})` : ""}\n${turn.text}`;
+    `${speakerName(turn.speaker)}${timed ? ` (${clockLabel(turnStart(turn))})` : ""}\n${turn.text}`;
   return conversationBlocks(turns)
     .map((block) =>
       block.overlap

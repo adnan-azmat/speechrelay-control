@@ -12,12 +12,13 @@ import {
   speakerName,
   speakerSlot,
   turnsAreTimed,
+  turnStart,
   type TranscriptTurn,
 } from "@/lib/transcript";
 import styles from "../../dashboard.module.css";
 import { LocalTime } from "../../local-time";
 import { DeletableSession } from "./deletable-session";
-import { SessionAudio } from "./session-audio";
+import { PlayFrom, SessionAudio } from "./session-audio";
 
 const transcriptStatusLabel = {
   none: "No transcript was stored for this session.",
@@ -37,7 +38,16 @@ function SpeakerMark({ speaker }: { speaker: string }) {
   );
 }
 
-function Turn({ turn, timed }: { turn: TranscriptTurn; timed: boolean }) {
+function Turn({
+  turn,
+  timed,
+  playable,
+}: {
+  turn: TranscriptTurn;
+  timed: boolean;
+  playable: boolean;
+}) {
+  const name = speakerName(turn.speaker);
   return (
     <li
       className={styles.turn}
@@ -45,11 +55,13 @@ function Turn({ turn, timed }: { turn: TranscriptTurn; timed: boolean }) {
     >
       <h3>
         <SpeakerMark speaker={turn.speaker} />
-        {speakerName(turn.speaker)}
-        {timed ? (
+        {name}
+        {timed && playable ? (
+          <PlayFrom seconds={turnStart(turn)} speaker={name} />
+        ) : timed ? (
           <span className={styles.turnTime}>
             <span className={styles.srOnly}>at </span>
-            {clockLabel(turn.start_s)}
+            {clockLabel(turnStart(turn))}
           </span>
         ) : null}
       </h3>
@@ -127,12 +139,22 @@ export function SessionDetail({ session }: { session: SessionDetailView }) {
                       <p className={styles.overlapLabel}>{OVERLAP_LABEL}</p>
                       <ul className={styles.lanes}>
                         {block.items.map((turn) => (
-                          <Turn key={turn.speaker} turn={turn} timed={timed} />
+                          <Turn
+                            key={turn.speaker}
+                            turn={turn}
+                            timed={timed}
+                            playable={session.has_audio}
+                          />
                         ))}
                       </ul>
                     </li>
                   ) : (
-                    <Turn key={index} turn={block.items[0]!} timed={timed} />
+                    <Turn
+                      key={index}
+                      turn={block.items[0]!}
+                      timed={timed}
+                      playable={session.has_audio}
+                    />
                   ),
                 )}
               </ol>

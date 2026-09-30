@@ -1,7 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { clockLabel } from "@/lib/transcript";
 import styles from "../../dashboard.module.css";
+
+const PLAYER_ID = "session-audio";
 
 // The source's signed URL is valid for 60 seconds (#105); refresh a little
 // before that so a request never races the expiry.
@@ -71,6 +74,7 @@ export function SessionAudio({ src }: { src: string }) {
     <>
       <audio
         ref={ref}
+        id={PLAYER_ID}
         className={styles.player}
         controls
         preload="none"
@@ -109,5 +113,36 @@ export function SessionAudio({ src }: { src: string }) {
         </p>
       ) : null}
     </>
+  );
+}
+
+/**
+ * A turn's time, as a control that plays the recording from there (#272). It
+ * seeks the page's player itself rather than a copy of its logic: setting the
+ * position and playing raise the player's own seeking and play events, which
+ * re-sign an expired link at the new position before the browser fetches.
+ */
+export function PlayFrom({
+  seconds,
+  speaker,
+}: {
+  seconds: number;
+  speaker: string;
+}) {
+  const time = clockLabel(seconds);
+  return (
+    <button
+      type="button"
+      aria-label={`Play from ${time}, ${speaker}`}
+      onClick={() => {
+        const audio = document.getElementById(PLAYER_ID);
+        if (!(audio instanceof HTMLAudioElement)) return;
+        audio.currentTime = seconds;
+        void audio.play().catch(() => {});
+      }}
+    >
+      <span aria-hidden="true">▶ </span>
+      {time}
+    </button>
   );
 }

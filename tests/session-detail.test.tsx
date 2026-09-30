@@ -71,6 +71,33 @@ describe("session detail page", () => {
     expect(markup).not.toContain("Delete permanently");
   });
 
+  it("makes each timed turn's time play the recording from there (#272)", () => {
+    const buttons = (view: SessionDetailView) =>
+      [
+        ...renderToStaticMarkup(<SessionDetail session={view} />).matchAll(
+          /<button type="button"[^>]*aria-label="(Play from [^"]*)"/g,
+        ),
+      ].map((match) => match[1]);
+    // The pinned turns start at the words' own times, 0.08 s and 1.4 s.
+    expect(buttons(session)).toEqual([
+      "Play from 0:00, Speaker 1",
+      "Play from 0:01, Speaker 2",
+    ]);
+    // Nothing to play: the time stays text.
+    const silent = renderToStaticMarkup(
+      <SessionDetail session={{ ...session, has_audio: false }} />,
+    );
+    expect(silent).not.toContain("Play from");
+    expect(silent).toMatch(/at <\/span>0:00/);
+    // HEAT4 finals stored before #268 carry no position: no time, no control.
+    const untimed = transcriptTurns(
+      storedLines
+        .filter((line) => line.includes('"transcript.final"'))
+        .join("\n"),
+    );
+    expect(buttons({ ...session, turns: untimed })).toEqual([]);
+  });
+
   it("escapes stored words rather than rendering them as markup", () => {
     const hostile = transcriptTurns(
       JSON.stringify({
