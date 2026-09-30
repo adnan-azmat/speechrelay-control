@@ -6,6 +6,11 @@ import styles from "../../dashboard.module.css";
 
 const PLAYER_ID = "session-audio";
 
+// HEAT4's word start times trail the audio: live (2026-09-30, #272) a turn's
+// first word began 0.14 to 0.51 s before its stored start. Starting this much
+// earlier plays the whole first word instead of clipping it.
+const SEEK_LEAD_S = 0.3;
+
 // The source's signed URL is valid for 60 seconds (#105); refresh a little
 // before that so a request never races the expiry.
 const LINK_LIFETIME_MS = 50_000;
@@ -137,7 +142,7 @@ export function PlayFrom({
       onClick={() => {
         const audio = document.getElementById(PLAYER_ID);
         if (!(audio instanceof HTMLAudioElement)) return;
-        audio.currentTime = seconds;
+        audio.currentTime = Math.max(0, seconds - SEEK_LEAD_S);
         void audio.play().catch(() => {});
       }}
     >
