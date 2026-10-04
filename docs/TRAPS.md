@@ -111,3 +111,6 @@ A retried `POST /api/projects/<id>/keys` or `/api/playground/token` issues a sec
 
 **History lists at most `MAX_SCAN_PAGES` keys per view, and an account has three per grant.**
 2026-09-29 (#269): beginning a traversal clears `completed_at`, so claiming more due keys than the page cap can list turned finished keys unfinished and every view read `partial` from 12 keys (four grants). `turn()` leaves a completed key alone once the cap is spent. A change to claiming or traversal needs `tests/history-budget.test.ts`, which steps past the cooldown with more keys than the cap.
+
+**Next's client navigation sets no `:target`, and the fixture harness hides it.**
+2026-10-04 (#315): Back to recordings links to `/dashboard/sessions#recording-<id>`; Next scrolls to the hash but changes the URL with `pushState`, so `:target` never matched and the row was not marked. The workspace render harness shims `next/link` as a plain anchor (a full load), where `:target` works, so only the live check found it. `HistoryPanel` reads the hash after mount instead. Check hash or focus behaviour on a real `next start` or production, not the fixture.
