@@ -63,6 +63,9 @@ A template would append the site name a second time, and `tests/titles.test.ts` 
 **Auth.js remembers the last `callbackUrl` in a cookie and reuses it when a later request names none.**
 After a playground sign-in, a bare `/api/auth/signin` link would send the visitor to the playground. Every sign-in link names its own `callbackUrl`; sign-out's destination also comes from that cookie, set by the GET page. Cross-origin targets pass only through `allowedRedirect` in `src/lib/playground.ts` (#130).
 
+**Only `reconcileLedger` may write a grant's settled audio or the ledger row.**
+2026-10-04 (#283): the lifetime total is the ledger row's excess over the grants' stored `settled_audio_seconds` (consumption of grants account deletion removed) plus the surviving grants. That holds only because one transaction under the ledger lock writes both. A new writer of either, or a grant deleted without reconciling first (as finalization now does), silently moves usage into or out of that excess. Totals are added, never a max: a max hid a recreated account's new usage under its old total.
+
 **A playground session can outlive its token, and its usage can land after expiry.**
 The worker checks expiry only at admission and writes usage every `DICON_QUOTA_WRITEBACK_SECONDS` (default 60). A zero-audio grant is `released` only while no audio is observed; `reconcileLedger` re-derives the state each pass, so never make `released` final (#154).
 
