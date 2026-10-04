@@ -7,6 +7,10 @@ export type HistorySession = {
   started_at: string;
   audio_seconds: number;
   retention_seconds: RetentionSeconds;
+  /** When the content stops being available: the shorter of the stored and
+      current retention, from the server (#312). Absent from an older
+      response, and then shown as unknown rather than computed here. */
+  expires_at?: string;
   /** Absent from an older response; the row then offers both downloads. */
   has_audio?: boolean;
   has_transcript?: boolean;
@@ -59,6 +63,8 @@ export type SessionDetailView = {
   ended_at: string;
   audio_seconds: number;
   retention_seconds: RetentionSeconds;
+  /** The effective deadline, as in `HistorySession.expires_at` (#312). */
+  expires_at: string | null;
   has_audio: boolean;
   source: string;
   transcript_status: "none" | "empty" | "stored";

@@ -7,7 +7,7 @@ import { loadSessionDetail } from "@/lib/dashboard/data";
 import { pageTitle } from "@/lib/page-title";
 import { SessionDetail } from "./session-detail";
 
-export const metadata: Metadata = { title: pageTitle("Session") };
+export const metadata: Metadata = { title: pageTitle("Recording") };
 
 export default async function SessionDetailPage({
   params,
@@ -23,13 +23,13 @@ export default async function SessionDetailPage({
   if (!contentStorageIsLive()) {
     return (
       <>
-        <h1>Session</h1>
+        <h1>Recording</h1>
         <p>
           Session history isn&apos;t available yet. Playground sessions are not
           saved today.
         </p>
         <p>
-          <Link href="/dashboard/sessions">Back to session history</Link>
+          <Link href="/dashboard/sessions">Back to recordings</Link>
         </p>
       </>
     );

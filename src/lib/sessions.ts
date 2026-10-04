@@ -217,6 +217,8 @@ export type SessionDetail = {
   ended_at: Date;
   audio_seconds: number;
   retention_seconds: RetentionSeconds;
+  /** The effective deadline, as the history row shows it (#312). */
+  expires_at: Date | null;
   transcript_jsonl: string | null;
   has_audio: boolean;
 };
@@ -241,6 +243,7 @@ export async function getSessionDetail(
     ended_at: session.ended_at,
     audio_seconds: session.audio_seconds,
     retention_seconds: session.retention_seconds as RetentionSeconds,
+    expires_at: session.expires_at,
     transcript_jsonl: session.transcript_jsonl,
     has_audio: session.audio_blob_path !== null,
   };

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { siteHref } from "@/design/sites";
 import { durationLabel, retentionLabel } from "@/lib/dashboard/presentation";
 import styles from "./dashboard.module.css";
 import { DeleteSession } from "./delete-session";
@@ -46,6 +47,19 @@ function syncNotice(
     text: "Stored sessions could not be checked just now, so recent sessions may be missing from this list.",
     confirmedEmpty: false,
   };
+}
+
+/** What a row holds, so a list called Recordings does not promise audio
+    for a session that kept only its transcript. Null for an older response,
+    which says nothing either way. */
+function storedLabel(session: HistorySession): string | null {
+  if (session.has_audio === undefined || session.has_transcript === undefined)
+    return null;
+  if (session.has_audio && session.has_transcript)
+    return "Transcript and audio";
+  if (session.has_transcript) return "Transcript only";
+  if (session.has_audio) return "Audio only";
+  return "Nothing to open";
 }
 
 export function HistoryPanel({
@@ -182,7 +196,7 @@ export function HistoryPanel({
   return (
     <section aria-labelledby="session-history-heading">
       <h2 id="session-history-heading" ref={headingRef} tabIndex={-1}>
-        Session history
+        All recordings
       </h2>
       <p role="status" aria-live="polite">
         {loading ? "Loading session history…" : notice}
@@ -207,16 +221,29 @@ export function HistoryPanel({
           </p>
           <p>
             Download a transcript before you leave the playground — it is the
-            only copy.{" "}
-            <Link href="https://play.speechrelay.online">
-              Open the playground
-            </Link>
-            .
+            only copy. <a href={siteHref("play")}>Open the playground</a>.
           </p>
         </>
       ) : null}
       {showSync && syncText ? <p>{syncText}</p> : null}
-      {showSync && confirmedEmpty ? <p>No sessions stored yet.</p> : null}
+      {/* Only a confirmed empty check invites a first recording; every
+          other state keeps its own facts (#311). Whether history is on is not
+          read here, so the sentence says when a session would not appear. */}
+      {showSync && confirmedEmpty ? (
+        <div className={styles.firstRecording}>
+          <p>No recordings saved yet.</p>
+          <p>
+            A playground session appears here a few minutes after it ends,
+            unless playground history is set to Off in{" "}
+            <Link href="/dashboard/settings">Settings</Link>.
+          </p>
+          <p>
+            <a className={styles.openAction} href={siteHref("play")}>
+              Open the playground
+            </a>
+          </p>
+        </div>
+      ) : null}
       {/* Stays mounted while its request runs so keyboard focus is kept;
           aria-disabled rather than disabled, which would drop focus. */}
       {!loading && (storageLive || loadFailed) ? (
@@ -247,7 +274,13 @@ export function HistoryPanel({
             // which session each one acts on.
             const startedId = `started-${encodeURIComponent(id)}`;
             return (
-              <li key={id} className={styles.sessionRow}>
+              // The id lets the recording page's Back link return to this
+              // row (#315).
+              <li
+                key={id}
+                id={`recording-${encodeURIComponent(id)}`}
+                className={styles.sessionRow}
+              >
                 <Link href={href} className={styles.sessionLink}>
                   <LocalTime
                     id={startedId}
@@ -260,44 +293,65 @@ export function HistoryPanel({
                     <dt>Audio</dt>
                     <dd>{durationLabel(session.audio_seconds)}</dd>
                   </div>
+                  {storedLabel(session) ? (
+                    <div>
+                      <dt>Kept</dt>
+                      <dd>{storedLabel(session)}</dd>
+                    </div>
+                  ) : null}
                   <div>
-                    <dt>Kept for</dt>
-                    <dd>{retentionLabel(session.retention_seconds)}</dd>
+                    {/* The server's effective deadline; an older response
+                        without one keeps the period it was kept for (#312). */}
+                    {session.expires_at ? (
+                      <>
+                        <dt>Available until</dt>
+                        <dd>
+                          <LocalTime value={session.expires_at} compact />
+                        </dd>
+                      </>
+                    ) : (
+                      <>
+                        <dt>Kept for</dt>
+                        <dd>{retentionLabel(session.retention_seconds)}</dd>
+                      </>
+                    )}
                   </div>
                 </dl>
                 <div className={styles.sessionActions}>
                   <Link
                     href={href}
-                    className={styles.actionLink}
+                    className={styles.openAction}
                     aria-describedby={startedId}
                   >
                     {session.has_transcript === false
-                      ? "Open session"
+                      ? "Open recording"
                       : "Open transcript"}
                   </Link>
-                  {session.has_transcript === false ? null : (
-                    <DownloadLink
-                      href={download}
-                      returnTo="/dashboard/sessions"
-                      aria-describedby={startedId}
-                    >
-                      Download transcript
-                    </DownloadLink>
-                  )}
-                  {session.has_audio === false ? null : (
-                    <DownloadLink
-                      href={`${download}?format=audio`}
-                      returnTo="/dashboard/sessions"
-                      aria-describedby={startedId}
-                    >
-                      Download audio
-                    </DownloadLink>
-                  )}
-                  <DeleteSession
-                    sessionId={id}
-                    describedBy={startedId}
-                    onDeleted={(outcome) => removed(id, outcome)}
-                  />
+                  <div className={styles.rowSecondary}>
+                    {session.has_transcript === false ? null : (
+                      <DownloadLink
+                        href={download}
+                        returnTo="/dashboard/sessions"
+                        aria-describedby={startedId}
+                      >
+                        Download transcript
+                      </DownloadLink>
+                    )}
+                    {session.has_audio === false ? null : (
+                      <DownloadLink
+                        href={`${download}?format=audio`}
+                        returnTo="/dashboard/sessions"
+                        aria-describedby={startedId}
+                      >
+                        Download audio
+                      </DownloadLink>
+                    )}
+                    <DeleteSession
+                      sessionId={id}
+                      describedBy={startedId}
+                      onDeleted={(outcome) => removed(id, outcome)}
+                    />
+                  </div>
                 </div>
               </li>
             );

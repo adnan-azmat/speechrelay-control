@@ -28,12 +28,12 @@ export function DeletableSession({
       <>
         <h1 ref={messageRef} tabIndex={-1}>
           {outcome === "deleted"
-            ? "Session deleted"
-            : "Session already deleted"}
+            ? "Recording deleted"
+            : "Recording already deleted"}
         </h1>
         <p>Its audio and transcript have been removed from your account.</p>
         <p>
-          <Link href="/dashboard/sessions">Back to session history</Link>
+          <Link href="/dashboard/sessions">Back to recordings</Link>
         </p>
       </>
     );
@@ -47,7 +47,7 @@ export function DeletableSession({
       >
         <h2 id="session-delete-heading">Delete</h2>
         <p>
-          Deleting removes this session&apos;s audio and transcript from your
+          Deleting removes this recording&apos;s audio and transcript from your
           account without waiting for its retention period to end.
         </p>
         <DeleteSession sessionId={sessionId} onDeleted={setOutcome} />

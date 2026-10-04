@@ -115,6 +115,7 @@ export async function loadSessionDetail(
     ended_at: session.ended_at.toISOString(),
     audio_seconds: session.audio_seconds,
     retention_seconds: session.retention_seconds,
+    expires_at: session.expires_at?.toISOString() ?? null,
     has_audio: session.has_audio,
     source: await sessionSource(session.surface, session.project_id),
     transcript_status:
@@ -163,6 +164,9 @@ export async function initialHistory(userId: string): Promise<HistoryResult> {
         started_at: session.started_at.toISOString(),
         audio_seconds: session.audio_seconds,
         retention_seconds: session.retention_seconds as RetentionSeconds,
+        ...(session.expires_at
+          ? { expires_at: session.expires_at.toISOString() }
+          : {}),
         has_audio: session.has_audio,
         has_transcript: session.has_transcript,
       })),

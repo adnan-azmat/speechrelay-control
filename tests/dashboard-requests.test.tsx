@@ -345,7 +345,7 @@ describe("history panel", () => {
   it("starts in an announced loading state rather than an empty history", () => {
     const html = renderToStaticMarkup(<HistoryPanel />);
     expect(html).toContain("Loading session history");
-    expect(html).not.toContain("No sessions stored yet");
+    expect(html).not.toContain("No recordings saved yet");
     expect(html).toContain('href="/dashboard/settings"');
   });
 
@@ -388,7 +388,7 @@ describe("history panel", () => {
     const html = render([row], "complete", { status: "complete", inserted: 0 });
     expect(html).toContain("12 seconds");
     expect(html).not.toContain("Loading session history");
-    expect(html).not.toContain("No sessions stored yet");
+    expect(html).not.toContain("No recordings saved yet");
   });
 
   it("renders the start time zone-free on the server so hydration matches", () => {
@@ -398,6 +398,24 @@ describe("history panel", () => {
     expect(html).toMatch(
       /<time id="[^"]+" dateTime="2026-09-19T00:00:00.000Z">2026-09-19T00:00:00.000Z<\/time>/,
     );
+  });
+
+  // #312: the server's effective deadline, as a local time; an older
+  // response without one keeps the period rather than a guessed date.
+  it("shows when a recording stops being available, from the server's date", () => {
+    const dated = render(
+      [{ ...row, expires_at: "2026-09-26T00:00:00.000Z" } as typeof row],
+      "complete",
+      { status: "complete", inserted: 0 },
+    );
+    expect(dated).toContain("Available until");
+    expect(dated).toContain('dateTime="2026-09-26T00:00:00.000Z"');
+    const undated = render([row], "complete", {
+      status: "complete",
+      inserted: 0,
+    });
+    expect(undated).not.toContain("Available until");
+    expect(undated).toContain("Kept for");
   });
 
   it("rounds a stored audio length for reading", () => {
@@ -431,13 +449,17 @@ describe("history panel", () => {
   });
 
   it("confirms an empty history only from a complete check (#215)", () => {
-    expect(
-      render([], "complete", { status: "complete", inserted: 0 }),
-    ).toContain("No sessions stored yet.");
+    const empty = render([], "complete", { status: "complete", inserted: 0 });
+    expect(empty).toContain("No recordings saved yet.");
+    // #311: a confirmed empty list invites a first recording, and says when
+    // one would not appear rather than claiming history is on.
+    expect(empty).toContain('href="https://play.speechrelay.online"');
+    expect(empty).toContain("unless playground history is set to Off");
     // A producer that sends only the legacy field stops at a cap and still
     // says "complete", so it cannot confirm emptiness.
     const legacy = render([], "complete", null);
-    expect(legacy).not.toContain("No sessions stored yet");
+    expect(legacy).not.toContain("No recordings saved yet");
+    expect(legacy).not.toContain("Open the playground");
     expect(legacy).toContain(
       "Session history is still being checked. Check again to look for more sessions.",
     );
@@ -484,7 +506,7 @@ describe("history panel", () => {
     );
     expect(html).toContain("Playground sessions are not saved today");
     expect(html).not.toContain("Check again");
-    expect(html).not.toContain("No sessions stored yet");
+    expect(html).not.toContain("No recordings saved yet");
   });
 });
 

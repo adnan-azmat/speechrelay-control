@@ -100,14 +100,62 @@
 /* Sessions stack at every width (#224): the start time, the facts, then one
    line of actions. Five actions beside the facts wrapped into a ragged second
    line at 1440px, so they sit below instead, in reading and tab order. */
+/* The start time is the recording's name, set in the output face so a list
+   of them reads as a list of documents. */
 .sessionLink {
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
   font-weight: 700;
 }
 
-/* A history row's way into its session reads as a link, like the downloads
-   beside it; the start time above is the row's name. */
 .actionLink {
   font-weight: 700;
+}
+
+/* Opening a recording is what a row is for, so it is the row's one control;
+   the downloads and Delete follow as a quieter group (issue 315). */
+.openAction {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--control-radius);
+  color: var(--color-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.openAction:hover {
+  border-color: var(--color-text);
+  background: var(--color-surface-inset);
+}
+
+.openAction:active {
+  transform: translateY(1px);
+}
+
+.rowSecondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  font-size: var(--text-sm);
+}
+
+/* Back from a recording lands on its row, marked with a rule and an indent
+   as a transcript marks a turn. */
+.sessionRow:target {
+  padding-left: var(--space-4);
+  border-left: 3px solid var(--color-text);
+}
+
+.sessionRow .sessionActions {
+  column-gap: var(--space-5);
+}
+
+.firstRecording p {
+  margin: 0 0 var(--space-3);
 }
 
 /* Deleting asks first; the question and its two answers sit together so the
@@ -428,7 +476,7 @@
   color: var(--color-text);
 }
 
-.sections a[aria-current="page"] {
+.sections a[aria-current] {
   border-bottom-color: var(--color-accent);
   color: var(--color-text);
 }
@@ -570,4 +618,27 @@
 .region form label {
   display: inline-flex;
   margin: 0;
+}
+
+/* One recording: playback and the transcript in the main column, keeping a
+   copy and the facts beside them once the page is wide enough for both to be
+   read (issue 315). Below that they stack in the same order. */
+.recording {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.recordingMain,
+.recordingAside {
+  display: grid;
+  gap: var(--space-6);
+  align-content: start;
+  min-width: 0;
+}
+
+@media (min-width: 64rem) {
+  .recording {
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+    align-items: start;
+  }
 }

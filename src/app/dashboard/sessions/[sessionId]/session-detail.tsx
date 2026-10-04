@@ -91,148 +91,181 @@ export function SessionDetail({ session }: { session: SessionDetailView }) {
   return (
     <DeletableSession sessionId={session.session_id}>
       <p>
-        <Link href="/dashboard/sessions">Back to session history</Link>
+        {/* Back to this recording's own row, not the top of the list. */}
+        <Link
+          href={`/dashboard/sessions#recording-${encodeURIComponent(session.session_id)}`}
+        >
+          Back to recordings
+        </Link>
       </p>
-      <h1>Session</h1>
+      <h1>Recording</h1>
       <p className={styles.regionLead}>
         Recorded <LocalTime value={session.started_at} />.{" "}
         {durationLabel(session.audio_seconds)} of audio{speakerCount}.
       </p>
-      <section
-        aria-labelledby="session-audio-heading"
-        className={styles.region}
-      >
-        <h2 id="session-audio-heading">Audio</h2>
-        {session.has_audio ? (
-          <SessionAudio src={`${base}?format=audio`} returnTo={page} />
-        ) : (
-          <p>
-            No audio is stored for this session, so there is nothing to play or
-            download.
-          </p>
-        )}
-      </section>
-      <section
-        aria-labelledby="session-transcript-heading"
-        className={styles.region}
-      >
-        <h2 id="session-transcript-heading">Transcript</h2>
-        {session.transcript_status === "stored" ? (
-          <>
-            <ul className={styles.speakerKey} aria-label="Speakers">
-              {speakers.map((speaker) => (
-                <li key={speaker} data-speaker={speakerSlot(speaker) ?? "none"}>
-                  <SpeakerMark speaker={speaker} />
-                  {speakerName(speaker)}
-                </li>
-              ))}
-            </ul>
-            {/* Focusable so a long transcript can be scrolled by keyboard. */}
-            <div
-              className={styles.conversation}
-              role="region"
-              aria-label="Conversation"
-              tabIndex={0}
-            >
-              <ol>
-                {conversationBlocks(session.turns).map((block, index) =>
-                  block.overlap ? (
-                    <li key={index} className={styles.overlap}>
-                      <p className={styles.overlapLabel}>{OVERLAP_LABEL}</p>
-                      <ul className={styles.lanes}>
-                        {block.items.map((turn) => (
-                          <Turn
-                            key={turn.speaker}
-                            turn={turn}
-                            timed={timed}
-                            playable={session.has_audio}
-                          />
-                        ))}
-                      </ul>
-                    </li>
-                  ) : (
-                    <Turn
-                      key={index}
-                      turn={block.items[0]!}
-                      timed={timed}
-                      playable={session.has_audio}
-                    />
-                  ),
-                )}
-              </ol>
-            </div>
-          </>
-        ) : (
-          <p>{transcriptStatusLabel[session.transcript_status]}</p>
-        )}
-      </section>
-      <section
-        aria-labelledby="session-downloads-heading"
-        className={styles.region}
-      >
-        <h2 id="session-downloads-heading">Downloads</h2>
-        {session.transcript_status === "none" && !session.has_audio ? (
-          <p>Nothing is stored for this session to download.</p>
-        ) : (
-          <ul className={styles.downloads}>
-            {session.transcript_status === "none" ? null : (
-              <>
-                <li>
-                  <DownloadLink
-                    href={base}
-                    returnTo={page}
-                    after=" — plain text, one block per speaker turn"
-                  >
-                    Transcript
-                  </DownloadLink>
-                </li>
-                <li>
-                  <DownloadLink
-                    href={`${base}?format=json`}
-                    returnTo={page}
-                    after=" — the stored events as JSON lines, with timings"
-                  >
-                    Transcript data
-                  </DownloadLink>
-                </li>
-              </>
-            )}
+      {/* Listening and reading lead; keeping a copy and the session's facts
+          sit beside them on a wide screen and after them on a narrow one,
+          in the same order for the keyboard (#315). */}
+      <div className={styles.recording}>
+        <div className={styles.recordingMain}>
+          <section
+            aria-labelledby="session-audio-heading"
+            className={styles.region}
+          >
+            <h2 id="session-audio-heading">Audio</h2>
             {session.has_audio ? (
-              <li>
-                <DownloadLink
-                  href={`${base}?format=audio`}
-                  returnTo={page}
-                  after=" — WAV"
+              <SessionAudio src={`${base}?format=audio`} returnTo={page} />
+            ) : (
+              <p>
+                No audio is stored for this session, so there is nothing to play
+                or download.
+              </p>
+            )}
+          </section>
+          <section
+            aria-labelledby="session-transcript-heading"
+            className={styles.region}
+          >
+            <h2 id="session-transcript-heading">Transcript</h2>
+            {session.transcript_status === "stored" ? (
+              <>
+                <ul className={styles.speakerKey} aria-label="Speakers">
+                  {speakers.map((speaker) => (
+                    <li
+                      key={speaker}
+                      data-speaker={speakerSlot(speaker) ?? "none"}
+                    >
+                      <SpeakerMark speaker={speaker} />
+                      {speakerName(speaker)}
+                    </li>
+                  ))}
+                </ul>
+                {/* Focusable so a long transcript can be scrolled by keyboard. */}
+                <div
+                  className={styles.conversation}
+                  role="region"
+                  aria-label="Conversation"
+                  tabIndex={0}
                 >
-                  Audio
-                </DownloadLink>
-              </li>
-            ) : null}
-          </ul>
-        )}
-      </section>
-      <section
-        aria-labelledby="session-details-heading"
-        className={styles.region}
-      >
-        <h2 id="session-details-heading">Details</h2>
-        <dl className={styles.details}>
-          <dt>Source</dt>
-          <dd>{session.source}</dd>
-          <dt>Mode</dt>
-          <dd>{modeLabel(session.mode)}</dd>
-          <dt>Started</dt>
-          <dd>
-            <LocalTime value={session.started_at} />
-          </dd>
-          <dt>Ended</dt>
-          <dd>
-            <LocalTime value={session.ended_at} />
-          </dd>
-          <dt>Retention</dt>
-          <dd>{retentionLabel(session.retention_seconds)} after it ran</dd>
-        </dl>
-      </section>
+                  <ol>
+                    {conversationBlocks(session.turns).map((block, index) =>
+                      block.overlap ? (
+                        <li key={index} className={styles.overlap}>
+                          <p className={styles.overlapLabel}>{OVERLAP_LABEL}</p>
+                          <ul className={styles.lanes}>
+                            {block.items.map((turn) => (
+                              <Turn
+                                key={turn.speaker}
+                                turn={turn}
+                                timed={timed}
+                                playable={session.has_audio}
+                              />
+                            ))}
+                          </ul>
+                        </li>
+                      ) : (
+                        <Turn
+                          key={index}
+                          turn={block.items[0]!}
+                          timed={timed}
+                          playable={session.has_audio}
+                        />
+                      ),
+                    )}
+                  </ol>
+                </div>
+              </>
+            ) : (
+              <p>{transcriptStatusLabel[session.transcript_status]}</p>
+            )}
+          </section>
+        </div>
+        <div className={styles.recordingAside}>
+          <section
+            aria-labelledby="session-downloads-heading"
+            className={styles.region}
+          >
+            <h2 id="session-downloads-heading">Keep a copy</h2>
+            {/* When it stops being available sits with the ways to keep it
+                (#312). The date is the server's; it says when the recording can
+                no longer be opened here, not when storage erases it. */}
+            <p>
+              {session.expires_at ? (
+                <>
+                  Available until <LocalTime value={session.expires_at} />.
+                  Download what you want to keep before then.
+                </>
+              ) : (
+                <>
+                  Kept for {retentionLabel(session.retention_seconds)} after it
+                  ran.
+                </>
+              )}
+            </p>
+            {session.transcript_status === "none" && !session.has_audio ? (
+              <p>Nothing is stored for this session to download.</p>
+            ) : (
+              <ul className={styles.downloads}>
+                {session.transcript_status === "none" ? null : (
+                  <>
+                    <li>
+                      <DownloadLink
+                        href={base}
+                        returnTo={page}
+                        after=" — plain text, one block per speaker turn"
+                      >
+                        Transcript
+                      </DownloadLink>
+                    </li>
+                    <li>
+                      <DownloadLink
+                        href={`${base}?format=json`}
+                        returnTo={page}
+                        after=" — the stored events as JSON lines, with timings"
+                      >
+                        Transcript data
+                      </DownloadLink>
+                    </li>
+                  </>
+                )}
+                {session.has_audio ? (
+                  <li>
+                    <DownloadLink
+                      href={`${base}?format=audio`}
+                      returnTo={page}
+                      after=" — WAV"
+                    >
+                      Audio
+                    </DownloadLink>
+                  </li>
+                ) : null}
+              </ul>
+            )}
+          </section>
+          <section
+            aria-labelledby="session-details-heading"
+            className={styles.region}
+          >
+            <h2 id="session-details-heading">Details</h2>
+            <dl className={styles.details}>
+              <dt>Source</dt>
+              <dd>{session.source}</dd>
+              <dt>Mode</dt>
+              <dd>{modeLabel(session.mode)}</dd>
+              <dt>Started</dt>
+              <dd>
+                <LocalTime value={session.started_at} />
+              </dd>
+              <dt>Ended</dt>
+              <dd>
+                <LocalTime value={session.ended_at} />
+              </dd>
+              <dt>Retention</dt>
+              <dd>{retentionLabel(session.retention_seconds)} after it ran</dd>
+            </dl>
+          </section>
+        </div>
+      </div>
     </DeletableSession>
   );
 }

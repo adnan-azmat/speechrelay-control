@@ -36,6 +36,7 @@ const session: SessionDetailView = {
   ended_at: "2026-09-07T03:01:30.000Z",
   audio_seconds: 90,
   retention_seconds: 2592000,
+  expires_at: null,
   has_audio: true,
   source: "The playground",
   transcript_status: "stored",
@@ -43,6 +44,25 @@ const session: SessionDetailView = {
 };
 
 describe("session detail page", () => {
+  // #312 and #315: when it stops being available sits with the downloads,
+  // and Back returns to this recording's row.
+  it("says when the recording stops being available and leads back to its row", () => {
+    const markup = renderToStaticMarkup(
+      <SessionDetail
+        session={{ ...session, expires_at: "2026-10-07T03:00:00.000Z" }}
+      />,
+    );
+    expect(markup).toMatch(
+      /Available until <time dateTime="2026-10-07T03:00:00\.000Z">/,
+    );
+    expect(markup).toContain(
+      'href="/dashboard/sessions#recording-a-playground"',
+    );
+    expect(renderToStaticMarkup(<SessionDetail session={session} />)).toContain(
+      "Kept for 30 days after it ran.",
+    );
+  });
+
   it("shows the session's facts in plain words and never the wire mode name", () => {
     const markup = renderToStaticMarkup(<SessionDetail session={session} />);
     expect(markup).toContain("The playground");
@@ -277,6 +297,7 @@ describe("session detail loader", () => {
     ).resolves.toMatchObject({
       session_id: "a-playground",
       source: "The playground",
+      expires_at: "2026-10-07T03:00:00.000Z",
       has_audio: true,
       transcript_status: "stored",
       // The stored turns (#268), in spoken order.
@@ -298,6 +319,8 @@ describe("session detail loader", () => {
     ).resolves.toMatchObject({
       session_id: "a-project",
       source: "Detail Project",
+      // The project now keeps 7 days, which shortens the stored 30 (#312).
+      expires_at: "2026-09-14T02:00:00.000Z",
       has_audio: false,
       transcript_status: "none",
     });
