@@ -9,6 +9,7 @@ import {
   deleteAccount,
   deleteStoredSession,
   erasePlaygroundHistory,
+  HISTORY_DEADLINE_MS,
   loadHistory,
   loadRetention,
   loadErasureStatus,
@@ -105,7 +106,41 @@ describe("dashboard requests", () => {
       ok: true,
       nextCursor: "next-page",
     });
-    expect(fetchImpl).toHaveBeenCalledWith("/api/sessions?cursor=first-page");
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/sessions?cursor=first-page",
+      expect.anything(),
+    );
+  });
+
+  it("settles a stalled history read or delete at the deadline (#291)", async () => {
+    vi.useFakeTimers();
+    try {
+      const never = () => new Promise<never>(() => {});
+      const hung = vi.fn(never) as unknown as typeof fetch;
+      // Headers arrive, the body never does, and abort is ignored.
+      const bodyStall = (async () => ({
+        ok: true,
+        status: 200,
+        json: never,
+      })) as unknown as typeof fetch;
+      const settled: unknown[] = [];
+      for (const pending of [
+        loadHistory(null, hung),
+        loadHistory("next", bodyStall),
+        deleteStoredSession("a", hung),
+      ])
+        void pending.then((value) => settled.push(value));
+      await vi.advanceTimersByTimeAsync(HISTORY_DEADLINE_MS - 1);
+      expect(settled).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      // A delete that may have committed is unknown, never failed or done.
+      expect(settled).toEqual([{ ok: false }, { ok: false }, "uncertain"]);
+      const [, init] = (hung as unknown as ReturnType<typeof vi.fn>).mock
+        .calls[0] as [string, { signal?: AbortSignal }];
+      expect(init.signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sends one delete for a double click and never calls a lost response a failure", async () => {

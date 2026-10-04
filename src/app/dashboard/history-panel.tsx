@@ -76,13 +76,18 @@ export function HistoryPanel({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const run = useRef(singleFlight()).current;
   const mounted = useRef(true);
+  // Sessions this view saw deleted. A read that started before the delete can
+  // answer after it, and must not bring the row back (#292).
+  const deleted = useRef(new Set<string>());
 
   const apply = useCallback((result: HistoryResult) => {
     // A failed reload keeps the list already on screen usable.
     setLoadFailed(!result.ok);
     setAuthenticationRequired(!result.ok && !!result.authenticationRequired);
     if (result.ok) {
-      setSessions(result.sessions);
+      setSessions(
+        result.sessions.filter((row) => !deleted.current.has(row.session_id)),
+      );
       setSync(result.sync);
       setSyncProgress(result.syncProgress);
       setNextCursor(result.nextCursor);
@@ -137,7 +142,13 @@ export function HistoryPanel({
       setAuthenticationRequired(!!result.authenticationRequired);
       return;
     }
-    setSessions((current) => [...(current ?? []), ...result.sessions]);
+    // A page that loaded answers the earlier failure's alert.
+    setLoadFailed(false);
+    setAuthenticationRequired(false);
+    setSessions((current) => [
+      ...(current ?? []),
+      ...result.sessions.filter((row) => !deleted.current.has(row.session_id)),
+    ]);
     setSync(result.sync);
     setSyncProgress(result.syncProgress);
     setNextCursor(result.nextCursor);
@@ -146,6 +157,7 @@ export function HistoryPanel({
   // The row and its buttons are gone, so focus moves to the list's heading
   // rather than falling to the top of the page.
   function removed(sessionId: string, outcome: "deleted" | "gone") {
+    deleted.current.add(sessionId);
     setNotice(
       outcome === "deleted"
         ? "Session deleted."
@@ -287,10 +299,14 @@ export function HistoryPanel({
         </ul>
       ) : null}
       {!loading && nextCursor !== null ? (
+        // aria-disabled, as above: a disabled button drops keyboard focus,
+        // and a failed page is retried from this same button.
         <button
           type="button"
-          disabled={loadingMore || checking}
-          onClick={() => void loadMore()}
+          aria-disabled={loadingMore || checking}
+          onClick={() => {
+            if (!loadingMore && !checking) void loadMore();
+          }}
         >
           {loadingMore ? "Loading older sessions…" : "Load older sessions"}
         </button>

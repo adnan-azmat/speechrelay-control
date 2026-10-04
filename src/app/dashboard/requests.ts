@@ -19,11 +19,63 @@ const sessionUrl = (sessionId: string) =>
 
 export const sessionsSignIn = `/signin?${new URLSearchParams({ callbackUrl: "/dashboard/sessions" })}`;
 
-export async function loadHistory(
+// Longer than the server's own 10 s budgets for history sync and for a
+// delete's blob retry, so a slow but working server is not cut off.
+export const HISTORY_DEADLINE_MS = 20_000;
+
+/**
+ * Runs `work` until it settles, `signal` aborts, or `ms` passes, whichever is
+ * first; the last two give `stopped(reason)`. The race, not the abort, ends
+ * the wait, so a fetch or a response body that ignores abort cannot hold the
+ * caller (#291).
+ */
+async function withDeadline<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  stopped: (reason: "timeout" | "network") => T,
+  ms: number,
+  signal?: AbortSignal,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  let cancel!: () => void;
+  const stop = new Promise<T>((resolve) => {
+    cancel = () => {
+      controller.abort();
+      resolve(stopped("network"));
+    };
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(stopped("timeout"));
+    }, ms);
+  });
+  signal?.addEventListener("abort", cancel, { once: true });
+  if (signal?.aborted) cancel();
+  try {
+    return await Promise.race([stop, work(controller.signal)]);
+  } finally {
+    clearTimeout(timer!);
+    signal?.removeEventListener("abort", cancel);
+    controller.abort();
+  }
+}
+
+export function loadHistory(
   cursor: string | null = null,
   fetchImpl: Fetch = fetch,
 ): Promise<HistoryResult> {
   const query = cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+  return withDeadline<HistoryResult>(
+    (bound) => readHistory(`/api/sessions${query}`, fetchImpl, bound),
+    () => ({ ok: false }),
+    HISTORY_DEADLINE_MS,
+  );
+}
+
+async function readHistory(
+  url: string,
+  fetchImpl: Fetch,
+  signal: AbortSignal,
+): Promise<HistoryResult> {
   let body: {
     sessions?: HistorySession[];
     sync?: string;
@@ -31,7 +83,8 @@ export async function loadHistory(
     next_cursor?: string | null;
   } | null;
   try {
-    const response = await fetchImpl(`/api/sessions${query}`);
+    if (signal.aborted) return { ok: false };
+    const response = await fetchImpl(url, { signal });
     if (response.status === 401)
       return { ok: false, authenticationRequired: true };
     body = response.ok ? await response.json() : null;
@@ -91,7 +144,8 @@ function parseSyncProgress(value: unknown): SyncProgress | null {
  * visible to this account any more, which a repeated press also produces, so
  * the page treats it like a deletion. A lost response or a server error
  * proves nothing either way (the delete may have been applied), so it is
- * `uncertain`, never "still stored".
+ * `uncertain`, never "still stored". So is a request that outlives the
+ * deadline: it is never repeated by itself.
  */
 export type DeleteOutcome =
   | "deleted"
@@ -100,21 +154,32 @@ export type DeleteOutcome =
   | "rejected"
   | "uncertain";
 
-export async function deleteStoredSession(
+export function deleteStoredSession(
   sessionId: string,
   fetchImpl: Fetch = fetch,
 ): Promise<DeleteOutcome> {
-  let status: number;
-  try {
-    status = (await fetchImpl(sessionUrl(sessionId), { method: "DELETE" }))
-      .status;
-  } catch {
-    return "uncertain";
-  }
-  if (status >= 200 && status < 300) return "deleted";
-  if (status === 404) return "gone";
-  if (status === 401) return "authentication-required";
-  return status >= 500 ? "uncertain" : "rejected";
+  return withDeadline(
+    async (bound): Promise<DeleteOutcome> => {
+      let status: number;
+      try {
+        // Only the status is read: a 204 has no body to wait for.
+        status = (
+          await fetchImpl(sessionUrl(sessionId), {
+            method: "DELETE",
+            signal: bound,
+          })
+        ).status;
+      } catch {
+        return "uncertain";
+      }
+      if (status >= 200 && status < 300) return "deleted";
+      if (status === 404) return "gone";
+      if (status === 401) return "authentication-required";
+      return status >= 500 ? "uncertain" : "rejected";
+    },
+    () => "uncertain",
+    HISTORY_DEADLINE_MS,
+  );
 }
 
 export type MutationResult<T> =
@@ -144,28 +209,12 @@ async function boundedRequest<T>(
   signal?: AbortSignal,
   account = false,
 ): Promise<MutationResult<T>> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout>;
-  let cancel!: () => void;
-  const stopped = new Promise<MutationResult<T>>((resolve) => {
-    cancel = () => {
-      controller.abort();
-      resolve({ kind: "uncertain", reason: "network" });
-    };
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve({ kind: "uncertain", reason: "timeout" });
-    }, 10_000);
-  });
-  signal?.addEventListener("abort", cancel, { once: true });
-  if (signal?.aborted) cancel();
-  const request = async (): Promise<MutationResult<T>> => {
+  const request = async (bound: AbortSignal): Promise<MutationResult<T>> => {
     try {
-      if (controller.signal.aborted)
-        return { kind: "uncertain", reason: "network" };
+      if (bound.aborted) return { kind: "uncertain", reason: "network" };
       const response = await fetchImpl(url, {
         ...init,
-        signal: controller.signal,
+        signal: bound,
       });
       if (response.status === 401) return { kind: "authentication-required" };
       if (response.status >= 500)
@@ -207,13 +256,12 @@ async function boundedRequest<T>(
       return { kind: "uncertain", reason: "network" };
     }
   };
-  try {
-    return await Promise.race([stopped, request()]);
-  } finally {
-    clearTimeout(timer!);
-    signal?.removeEventListener("abort", cancel);
-    controller.abort();
-  }
+  return withDeadline(
+    request,
+    (reason) => ({ kind: "uncertain", reason }),
+    10_000,
+    signal,
+  );
 }
 
 const erasureStatus = (body: unknown) => {
