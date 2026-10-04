@@ -1,13 +1,12 @@
-import { classifyFailure } from "@/lib/errors";
 import { corsHeaders, error } from "@/lib/http";
 import { getSessionUser } from "@/lib/auth/session";
 import { getDb } from "@/db/client";
 import { getPlaygroundConfig } from "@/lib/playground";
 import {
-  ledgerTotals,
-  remainingSeconds,
-  resolvePlaygroundAccount,
-} from "@/lib/playground-ledger";
+  playgroundAllowance,
+  type PlaygroundAllowance,
+} from "@/lib/playground-allowance";
+import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
 
 export const runtime = "nodejs";
 
@@ -79,46 +78,13 @@ export async function GET(request: Request) {
       signed_in: true,
       name: user.name,
       provider: account?.provider ?? null,
-      remaining_seconds: account ? await remainingForAccount(account) : null,
+      remaining_seconds: remainingFigure(await playgroundAllowance(account)),
     },
     { headers },
   );
 }
 
-/**
- * What is left of this visitor's free allowance (#197), so the playground can
- * say so before they decide to start rather than only when it runs out.
- *
- * It uses `ledgerTotals`, not `reconcileLedger`: the reconciling version takes
- * the row lock that serialises issuance, and every playground page load would
- * then contend for it. Both compute the same arithmetic from the same source,
- * so the figure shown here is the figure issuance enforces.
- *
- * `null` means "no figure to show" — an unlimited account, or a ledger read
- * that failed. It never means zero: refusing a session is the token route's
- * job, and a display that guessed would either bar a session wrongly or
- * promise one that will be refused.
- */
-async function remainingForAccount(
-  account: Awaited<ReturnType<typeof resolvePlaygroundAccount>> & object,
-): Promise<number | null> {
-  const config = getPlaygroundConfig();
-  if (!config) return null;
-  if (
-    config.unlimitedAccounts.has(
-      `${account.provider.toLowerCase()}:${account.providerAccountId}`,
-    )
-  ) {
-    return null;
-  }
-  try {
-    const totals = await ledgerTotals(getDb(), account, new Date());
-    return remainingSeconds(config.lifetimeAudioSeconds, totals.charged);
-  } catch (error) {
-    // Showing no figure is the right answer for the reader, but swallowing the
-    // reason is how a key-store outage stays invisible (#198). The page still
-    // says nothing; the deployment says why.
-    console.error("playground_allowance_unreadable", classifyFailure(error));
-    return null;
-  }
+// `null` is "no figure to show": unlimited, unlinked or unreadable, never zero.
+function remainingFigure(allowance: PlaygroundAllowance): number | null {
+  return allowance.status === "remaining" ? allowance.remainingSeconds : null;
 }

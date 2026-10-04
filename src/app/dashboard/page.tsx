@@ -1,19 +1,23 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { getDb } from "@/db/client";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
 import { apiAccessForPlan } from "@/lib/api-access";
+import { contentStorageIsLive } from "@/lib/content-blob";
 import { pageTitle } from "@/lib/page-title";
+import {
+  playgroundAllowance,
+  type PlaygroundAllowance,
+} from "@/lib/playground-allowance";
+import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
+import { getPlaygroundRetention } from "@/lib/settings";
 import {
   ensureOrganizations,
   listKeys,
   listProjects,
 } from "@/lib/dashboard/data";
 import { AccountNotReady } from "./account-not-ready";
-import styles from "./dashboard.module.css";
-import { KeysPanel } from "./keys-panel";
-import { NextStep } from "./next-step";
-import { ScopeSwitcher } from "./scope-switcher";
+import { DashboardOverview } from "./overview";
 
 const TITLE = "Dashboard";
 
@@ -26,10 +30,19 @@ export default async function DashboardPage({
 }) {
   const user = await getSessionUserFromCookies();
   if (!user) redirect("/");
-  const [params, organizations] = await Promise.all([
-    searchParams,
-    ensureOrganizations(user),
-  ]);
+  // The free product's two summaries read alongside the account: the
+  // allowance from the issuance arithmetic, and the history setting. Neither
+  // writes, and neither starts a history sync (#316).
+  const [params, organizations, allowance, retentionSeconds] =
+    await Promise.all([
+      searchParams,
+      ensureOrganizations(user),
+      // A failed lookup is an unknown allowance, not a failed page.
+      resolvePlaygroundAccount(getDb(), user.id)
+        .then((account) => playgroundAllowance(account))
+        .catch((): PlaygroundAllowance => ({ status: "unknown" })),
+      getPlaygroundRetention(user.id).catch(() => null),
+    ]);
   const organization =
     organizations.find((org) => org.id === params.org) ?? organizations[0];
   if (!organization) return <AccountNotReady missing="organization" />;
@@ -39,48 +52,21 @@ export default async function DashboardPage({
   if (!project) return <AccountNotReady missing="project" />;
   const keys = await listKeys(user, project.id);
   if (!keys) return <AccountNotReady missing="keys" />;
-  const orgQuery = `org=${encodeURIComponent(organization.id)}`;
   const apiAccess = apiAccessForPlan(organization.plan_code);
 
   return (
-    <>
-      <div className={styles.intro}>
-        <h1>{TITLE}</h1>
-        <NextStep
-          playgroundOrigin={process.env.PLAYGROUND_ORIGIN ?? null}
-          apiAccess={apiAccess}
-        />
-      </div>
-      <nav aria-label="Organization and project" className={styles.scopes}>
-        <ScopeSwitcher
-          label="Organization"
-          currentId={organization.id}
-          choices={organizations.map((org) => ({
-            id: org.id,
-            name: org.name,
-            href: `/dashboard?org=${encodeURIComponent(org.id)}`,
-          }))}
-        />
-        <ScopeSwitcher
-          label="Project"
-          currentId={project.id}
-          choices={projects.map((item) => ({
-            id: item.id,
-            name: item.name,
-            href: `/dashboard?${orgQuery}&project=${encodeURIComponent(item.id)}`,
-          }))}
-        />
-      </nav>
-      <section aria-labelledby="keys-heading" className={styles.region}>
-        <h2 id="keys-heading">API keys</h2>
-        <p className={styles.regionLead}>
-          Keys for the {project.name} project in {organization.name}.{" "}
-          <Link href={`/dashboard/usage?${orgQuery}`}>
-            View usage and quota
-          </Link>
-        </p>
-        <KeysPanel projectId={project.id} keys={keys} apiAccess={apiAccess} />
-      </section>
-    </>
+    <DashboardOverview
+      title={TITLE}
+      allowance={allowance}
+      playgroundOrigin={process.env.PLAYGROUND_ORIGIN ?? null}
+      storageLive={contentStorageIsLive()}
+      retentionSeconds={retentionSeconds}
+      apiAccess={apiAccess}
+      organizations={organizations}
+      organization={organization}
+      projects={projects}
+      project={project}
+      keys={keys}
+    />
   );
 }
