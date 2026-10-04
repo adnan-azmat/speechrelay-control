@@ -39,11 +39,12 @@ type Grant = typeof playgroundGrants.$inferSelect;
 type Observed = { consumed_audio_seconds: number } | undefined;
 
 /**
- * What one grant has settled and what it still reserves. This is the whole
- * arithmetic of the playground allowance, and it lives here alone so that the
- * figure a user is shown (`ledgerTotals`) is the figure issuance enforces
- * (`reconcileLedger`) — two implementations would be free to drift, and a
- * balance that disagrees with the gate is worse than no balance at all.
+ * What one grant has settled and what it still reserves. With `totalsFrom`
+ * this is the whole arithmetic of the playground allowance, and it lives here
+ * alone so that the figure a user is shown (`ledgerTotals`) is the figure
+ * issuance enforces (`reconcileLedger`) — two implementations would be free to
+ * drift, and a balance that disagrees with the gate is worse than no balance
+ * at all.
  */
 function settleGrant(grant: Grant, observedRecord: Observed, now: Date) {
   // Key-store records are CUMULATIVE, never deltas: take the maximum ever
@@ -73,7 +74,14 @@ function settleGrant(grant: Grant, observedRecord: Observed, now: Date) {
   return { settled, reserved, state };
 }
 
-async function loadGrants(db: Db, account: LedgerAccount) {
+function ledgerRow(account: LedgerAccount) {
+  return and(
+    eq(playgroundLedger.provider, account.provider),
+    eq(playgroundLedger.providerAccountId, account.providerAccountId),
+  );
+}
+
+async function loadLedger(db: Db, account: LedgerAccount) {
   const grants = await db
     .select()
     .from(playgroundGrants)
@@ -83,12 +91,56 @@ async function loadGrants(db: Db, account: LedgerAccount) {
         eq(playgroundGrants.providerAccountId, account.providerAccountId),
       ),
     );
+  const row = await db
+    .select({ consumed: playgroundLedger.consumedAudioSeconds })
+    .from(playgroundLedger)
+    .where(ledgerRow(account));
+  return { grants, recorded: row[0]?.consumed ?? 0 };
+}
+
+async function observedRecords() {
   // An O(n) scan over every key record, accepted at playground scale. The
   // place to optimise later is a keyed lookup — NOT by widening the vendored
   // KeyStore interface, which is the cross-repo seam with dicon_serve.
   const records = await (await getKeyStore()).list();
-  const byKeyId = new Map(records.map((record) => [record.key_id, record]));
-  return { grants, byKeyId };
+  return new Map(records.map((record) => [record.key_id, record]));
+}
+
+/**
+ * The lifetime totals, shared by the display and the issuance gate.
+ *
+ * The ledger row survives account deletion, which removes the grants
+ * (#74, #283). Every reconcile writes the row as the sum it settled, in the
+ * same transaction that writes the grants, so whatever the row holds beyond
+ * the grants' stored settled values is consumption of grants that no longer
+ * exist. It is added to, never compared with, the surviving grants: a max of
+ * the two would let a recreated account's new consumption hide under the old.
+ */
+function totalsFrom(
+  { grants, recorded }: Awaited<ReturnType<typeof loadLedger>>,
+  byKeyId: Map<string, Observed>,
+  now: Date,
+) {
+  const stored = grants.reduce(
+    (sum, grant) => sum + grant.settledAudioSeconds,
+    0,
+  );
+  const removed = Math.max(0, recorded - stored);
+  let settled = removed;
+  let reserved = 0;
+  const changed: { keyId: string; settled: number; state: string }[] = [];
+  for (const grant of grants) {
+    const totals = settleGrant(grant, byKeyId.get(grant.keyId), now);
+    settled += totals.settled;
+    reserved += totals.reserved;
+    if (
+      totals.settled !== grant.settledAudioSeconds ||
+      totals.state !== grant.state
+    ) {
+      changed.push({ keyId: grant.keyId, ...totals });
+    }
+  }
+  return { settled, reserved, charged: settled + reserved, changed };
 }
 
 /**
@@ -105,15 +157,18 @@ export async function ledgerTotals(
   account: LedgerAccount,
   now: Date,
 ): Promise<LedgerTotals> {
-  const { grants, byKeyId } = await loadGrants(db, account);
-  let settled = 0;
-  let reserved = 0;
-  for (const grant of grants) {
-    const totals = settleGrant(grant, byKeyId.get(grant.keyId), now);
-    settled += totals.settled;
-    reserved += totals.reserved;
-  }
-  return { settled, reserved, charged: settled + reserved };
+  // One snapshot of the ledger row and the grants: a reconcile committing
+  // between two separate reads would move consumption between the parts.
+  const rows = await db.transaction((tx) => loadLedger(tx, account), {
+    isolationLevel: "repeatable read",
+    accessMode: "read only",
+  });
+  const { settled, reserved, charged } = totalsFrom(
+    rows,
+    await observedRecords(),
+    now,
+  );
+  return { settled, reserved, charged };
 }
 
 export async function reconcileLedger(
@@ -133,45 +188,27 @@ export async function reconcileLedger(
   await db
     .select()
     .from(playgroundLedger)
-    .where(
-      and(
-        eq(playgroundLedger.provider, account.provider),
-        eq(playgroundLedger.providerAccountId, account.providerAccountId),
-      ),
-    )
+    .where(ledgerRow(account))
     .for("update");
-  const { grants, byKeyId } = await loadGrants(db, account);
-  let settledTotal = 0;
-  let reserved = 0;
-  for (const grant of grants) {
-    const totals = settleGrant(grant, byKeyId.get(grant.keyId), now);
-    reserved += totals.reserved;
-    if (
-      totals.settled !== grant.settledAudioSeconds ||
-      totals.state !== grant.state
-    ) {
-      await db
-        .update(playgroundGrants)
-        .set({ settledAudioSeconds: totals.settled, state: totals.state })
-        .where(eq(playgroundGrants.keyId, grant.keyId));
-    }
-    settledTotal += totals.settled;
+  const { settled, reserved, charged, changed } = totalsFrom(
+    await loadLedger(db, account),
+    await observedRecords(),
+    now,
+  );
+  for (const grant of changed) {
+    await db
+      .update(playgroundGrants)
+      .set({ settledAudioSeconds: grant.settled, state: grant.state })
+      .where(eq(playgroundGrants.keyId, grant.keyId));
   }
   await db
-    .insert(playgroundLedger)
-    .values({
-      provider: account.provider,
-      providerAccountId: account.providerAccountId,
-      consumedAudioSeconds: settledTotal,
+    .update(playgroundLedger)
+    .set({
+      consumedAudioSeconds: sql`greatest(${playgroundLedger.consumedAudioSeconds}, ${settled})`,
+      updatedAt: new Date(),
     })
-    .onConflictDoUpdate({
-      target: [playgroundLedger.provider, playgroundLedger.providerAccountId],
-      set: {
-        consumedAudioSeconds: sql`greatest(${playgroundLedger.consumedAudioSeconds}, ${settledTotal})`,
-        updatedAt: new Date(),
-      },
-    });
-  return { settled: settledTotal, reserved, charged: settledTotal + reserved };
+    .where(ledgerRow(account));
+  return { settled, reserved, charged };
 }
 
 export function remainingSeconds(

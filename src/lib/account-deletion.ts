@@ -25,6 +25,7 @@ import {
   completeRevocations,
   requestRevocation,
 } from "@/lib/key-projections";
+import { reconcileLedger } from "@/lib/playground-ledger";
 import {
   LATE_UPLOAD_GRACE_MS,
   retryContentDeletionsForOwners,
@@ -288,50 +289,90 @@ async function finalizeAccountDeletion(
   }
   if (completeOwners.size !== scope.owners.length) return { status: "pending" };
 
-  await db.transaction(async (tx) => {
-    await tx
-      .delete(playgroundGrants)
-      .where(playgroundGrantPredicate(scope.accountRefs));
-    await tx
-      .delete(playgroundSettings)
-      .where(playgroundSettingPredicate(scope.accountRefs));
-
-    if (scope.playgroundKeyIds.length > 0) {
-      await tx
-        .delete(apiKeys)
-        .where(inArray(apiKeys.keyId, scope.playgroundKeyIds));
-    }
-
-    await tx
-      .update(apiKeys)
-      .set({ createdByUserId: null })
-      .where(eq(apiKeys.createdByUserId, userId));
-
-    // The revoked rows stay as bare key ids, so a delayed old write of one of
-    // these keys still finds its revocation; only the owner link goes.
-    await tx
-      .update(keyProjections)
-      .set({ ownerUserId: null, projectId: null, updatedAt: now })
-      .where(accountKeys(userId, scope));
-
-    if (scope.ownedOrganizationIds.length > 0) {
-      await tx
-        .delete(organizations)
-        .where(inArray(organizations.id, scope.ownedOrganizationIds));
-    }
-
-    // Scan checkpoints for the removed owners go with them (#215), after the
-    // owner rows so locks are taken in the order history uses: owner, then
-    // progress. Tombstones and deletion intents stay.
-    if (scope.owners.length > 0) {
-      await tx
-        .delete(contentScanProgress)
-        .where(inArray(contentScanProgress.ownerId, scope.owners));
-    }
-
-    await tx.delete(users).where(eq(users.id, userId));
-  });
+  try {
+    await db.transaction(async (tx) => {
+      await removeAccount(tx, userId, scope, now);
+    });
+  } catch (cause) {
+    // Most likely the key store could not be read for the final consumption.
+    // Deleting the grants without it would lose that usage from the lifetime
+    // allowance, so the deletion waits for the next run instead (#283).
+    console.error("account_delete.finalize_failed", classifyFailure(cause));
+    return { status: "pending" };
+  }
   return { status: "deleted", redirectTo: ACCOUNT_DELETION_REDIRECT };
+}
+
+async function removeAccount(
+  tx: Tx,
+  userId: string,
+  scope: DeletionScope,
+  now: Date,
+) {
+  // The user row first, then the ledger: the order the token route takes them.
+  await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, userId))
+    .for("update");
+  // The grants go below, and the ledger row is all that keeps their usage
+  // counted against the lifetime allowance afterwards. Settle them against
+  // the key store under the ledger lock first, so consumption the worker
+  // wrote since the last issuance is not lost with them (#283). Only
+  // identities with grants: reconciling creates a ledger row, and an account
+  // that never used the playground has no usage to keep.
+  const granted = await tx
+    .selectDistinct({
+      provider: playgroundGrants.provider,
+      providerAccountId: playgroundGrants.providerAccountId,
+    })
+    .from(playgroundGrants)
+    .where(playgroundGrantPredicate(scope.accountRefs));
+  for (const account of granted) {
+    await reconcileLedger(tx, account, now);
+  }
+
+  await tx
+    .delete(playgroundGrants)
+    .where(playgroundGrantPredicate(scope.accountRefs));
+  await tx
+    .delete(playgroundSettings)
+    .where(playgroundSettingPredicate(scope.accountRefs));
+
+  if (scope.playgroundKeyIds.length > 0) {
+    await tx
+      .delete(apiKeys)
+      .where(inArray(apiKeys.keyId, scope.playgroundKeyIds));
+  }
+
+  await tx
+    .update(apiKeys)
+    .set({ createdByUserId: null })
+    .where(eq(apiKeys.createdByUserId, userId));
+
+  // The revoked rows stay as bare key ids, so a delayed old write of one of
+  // these keys still finds its revocation; only the owner link goes.
+  await tx
+    .update(keyProjections)
+    .set({ ownerUserId: null, projectId: null, updatedAt: now })
+    .where(accountKeys(userId, scope));
+
+  if (scope.ownedOrganizationIds.length > 0) {
+    await tx
+      .delete(organizations)
+      .where(inArray(organizations.id, scope.ownedOrganizationIds));
+  }
+
+  // Scan checkpoints for the removed owners go with them (#215), after the
+  // owner rows so locks are taken in the order history uses: owner, then
+  // progress. Tombstones and deletion intents stay.
+  if (scope.owners.length > 0) {
+    await tx
+      .delete(contentScanProgress)
+      .where(inArray(contentScanProgress.ownerId, scope.owners));
+  }
+
+  await tx.delete(users).where(eq(users.id, userId));
 }
 
 async function loadDeletionScope(

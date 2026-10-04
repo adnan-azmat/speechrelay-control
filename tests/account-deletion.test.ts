@@ -24,6 +24,7 @@ import {
   finalizePendingAccountDeletions,
   requestAccountDeletion,
 } from "@/lib/account-deletion";
+import { ledgerTotals, reconcileLedger } from "@/lib/playground-ledger";
 import { runRetentionSweep } from "@/lib/retention-sweep";
 import * as keyStore from "@/lib/keystore";
 import { FileKeyStore } from "@/lib/keystore/file-store";
@@ -364,6 +365,152 @@ describe("account deletion", () => {
       "authjs.session-token=;",
     );
     expect(await db.select().from(users)).toHaveLength(1);
+    // An account that never used the playground leaves no ledger row behind.
+    expect(await db.select().from(playgroundLedger)).toHaveLength(1);
+    await rm(keyPath, { recursive: true, force: true });
+  });
+});
+
+describe("lifetime playground consumption across account deletion (#283)", () => {
+  const IDENTITY = { provider: "github", providerAccountId: "account-a" };
+
+  async function observe(storePath: string, keyId: string, seconds: number) {
+    const files = new FileKeyStore(storePath);
+    const record = (await files.list()).find((item) => item.key_id === keyId);
+    if (!record) throw new Error(`no key-store record for ${keyId}`);
+    await files.put({ ...record, consumed_audio_seconds: seconds });
+  }
+
+  /** Delete through the real request and sweep path, as production does. */
+  async function deleteAccount(userId: string, store: BlobStore, at: Date) {
+    await requestAccountDeletion(userId, store, at);
+    const later = new Date(at.valueOf() + 24 * 60 * 60 * 1000 + 1);
+    let finalized = 0;
+    for (let run = 0; run < 2; run += 1) {
+      finalized += (await runRetentionSweep(store, later))
+        .accountDeletionsFinalized;
+    }
+    expect(finalized).toBe(1);
+  }
+
+  /** The same OAuth identity signs in again and is given one new grant. */
+  async function recreate(
+    db: Awaited<ReturnType<typeof seed>>["db"],
+    storePath: string,
+    userId: string,
+    keyId: string,
+    at: Date,
+  ) {
+    await db
+      .insert(users)
+      .values({ id: userId, email: `${userId}@example.test` });
+    await db.insert(accounts).values({ userId, type: "oauth", ...IDENTITY });
+    const [organization] = await db
+      .insert(organizations)
+      .values({ name: userId, slug: userId })
+      .returning();
+    const [project] = await db
+      .insert(projects)
+      .values({
+        name: "Default",
+        slug: "default",
+        organizationId: organization!.id,
+      })
+      .returning();
+    await db
+      .insert(memberships)
+      .values({ organizationId: organization!.id, userId, role: "owner" });
+    await db.insert(apiKeys).values({
+      keyId,
+      projectId: project!.id,
+      label: "playground",
+      salt: "00".repeat(16),
+      digest: "11".repeat(32),
+      createdAt: at,
+      createdByUserId: userId,
+    });
+    await db.insert(playgroundGrants).values({
+      keyId,
+      ...IDENTITY,
+      grantedAt: at,
+      quotaAudioSeconds: 300,
+      expiresAt: new Date(at.valueOf() + 60 * 60 * 1000),
+      state: "active",
+    });
+    await new FileKeyStore(storePath).put(keyRecord(keyId, "c".repeat(32)));
+  }
+
+  it("keeps consumption through deletion, recreation and a second deletion", async () => {
+    const { db, store, storePath, keyPath } = await seed();
+    store.deletesBeforeFailure = Infinity;
+    // The seed's ledger already holds 12 s from grants that no longer exist.
+    // The worker then reports 200 s on the remaining grant that no issuance
+    // has reconciled yet: finalization must fold it in before the grant goes.
+    await observe(storePath, "play-key", 200);
+    await deleteAccount("user-a", store, NOW);
+    expect(await db.select().from(playgroundGrants)).toEqual([]);
+    expect(await ledgerTotals(db, IDENTITY, AFTER_GRACE)).toEqual({
+      settled: 212,
+      reserved: 0,
+      charged: 212,
+    });
+
+    const RECREATED = new Date(AFTER_GRACE.valueOf() + 60_000);
+    await recreate(db, storePath, "user-b", "play-key-b", RECREATED);
+    await observe(storePath, "play-key-b", 50);
+    const expected = { settled: 262, reserved: 250, charged: 512 };
+    expect(await ledgerTotals(db, IDENTITY, RECREATED)).toEqual(expected);
+    for (let pass = 0; pass < 2; pass += 1) {
+      expect(
+        await db.transaction((tx) => reconcileLedger(tx, IDENTITY, RECREATED)),
+      ).toEqual(expected);
+    }
+    expect(
+      (await db.select().from(playgroundLedger))[0]?.consumedAudioSeconds,
+    ).toBe(262);
+
+    await observe(storePath, "play-key-b", 80);
+    await deleteAccount("user-b", store, RECREATED);
+    expect(await ledgerTotals(db, IDENTITY, RECREATED)).toEqual({
+      settled: 292,
+      reserved: 0,
+      charged: 292,
+    });
+    await rm(keyPath, { recursive: true, force: true });
+  });
+
+  it("waits when the final consumption cannot be read", async () => {
+    const { db, store, storePath, keyPath } = await seed();
+    store.deletesBeforeFailure = Infinity;
+    await observe(storePath, "play-key", 200);
+    await requestAccountDeletion("user-a", store, NOW);
+    await db.update(contentDeletions).set({ completedAt: AFTER_GRACE });
+    const files = new FileKeyStore(storePath);
+    const unreadable = vi
+      .spyOn(files, "list")
+      .mockRejectedValue(Object.assign(new Error("x"), { statusCode: 503 }));
+    vi.spyOn(keyStore, "getKeyStore").mockResolvedValue(files);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await finalizePendingAccountDeletions(AFTER_GRACE)).toMatchObject({
+      finalized: 0,
+      pending: 1,
+    });
+    expect(logged).toHaveBeenCalledWith(
+      "account_delete.finalize_failed",
+      expect.anything(),
+    );
+    expect(await db.select().from(users)).toHaveLength(1);
+    expect(await db.select().from(playgroundGrants)).toHaveLength(1);
+
+    unreadable.mockRestore();
+    expect(await finalizePendingAccountDeletions(AFTER_GRACE)).toMatchObject({
+      finalized: 1,
+    });
+    expect(
+      (await db.select().from(playgroundLedger))[0]?.consumedAudioSeconds,
+    ).toBe(212);
+    vi.restoreAllMocks();
     await rm(keyPath, { recursive: true, force: true });
   });
 });

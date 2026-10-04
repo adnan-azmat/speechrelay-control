@@ -333,6 +333,37 @@ describe("playground lifetime ledger", () => {
     );
   });
 
+  it("charges grants removed by account deletion against the next grant (#283)", async () => {
+    const { db } = await seed();
+    await enableStore();
+    process.env.PLAYGROUND_LIFETIME_AUDIO_SECONDS = "300";
+    await observe(await issueGrant(), 100);
+    // What account deletion finalization does: settle, then remove the grants.
+    await db.transaction((tx) => reconcileLedger(tx, ACCOUNT, new Date()));
+    await db.delete(playgroundGrants);
+    expect(await ledgerTotals(db, ACCOUNT, new Date())).toEqual({
+      settled: 100,
+      reserved: 0,
+      charged: 100,
+    });
+
+    const second = await issueGrant();
+    const record = (await (await getKeyStore()).list()).find(
+      (item) => item.key_id === second,
+    );
+    expect(record?.quota_audio_seconds).toBe(200);
+    await observe(second, 200);
+    const response = await POST(request());
+    expect(response!.status).toBe(403);
+    expect(await response!.json()).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({
+          code: "playground_lifetime_exhausted",
+        }),
+      }),
+    );
+  });
+
   // #197 shows a visitor what is left. The figure comes from ledgerTotals,
   // which skips the row lock that serialises issuance, while the refusal comes
   // from reconcileLedger. Two readings of one allowance is exactly how a
