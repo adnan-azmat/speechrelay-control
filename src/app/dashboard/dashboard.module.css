@@ -294,6 +294,10 @@
   font-family: var(--font-serif);
   font-size: var(--text-lg);
   line-height: 1.55;
+  /* A long compound word or a URL is valid speech with no break point;
+     without this it scrolls the conversation sideways (#298). "anywhere" also
+     lowers the text's minimum width, so an overlap lane narrows with it. */
+  overflow-wrap: anywhere;
 }
 
 .downloads {

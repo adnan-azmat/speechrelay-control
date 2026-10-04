@@ -600,6 +600,11 @@ describe("key inventory (#173)", () => {
     );
     const row = css.match(/\.keyRow[^{]*\{[^}]*\}/s)?.[0] ?? "";
     expect(row).toContain("overflow-wrap: anywhere");
+    // #298: a long word or URL in a stored transcript scrolled the
+    // conversation sideways (915px inside 341px at 375px) until turn text
+    // could break anywhere; the rendered measurement is in the issue.
+    const turn = css.match(/\n\.turn p \{[^}]*\}/)?.[0] ?? "";
+    expect(turn).toContain("overflow-wrap: anywhere");
   });
 });
 
