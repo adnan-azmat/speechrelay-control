@@ -4,30 +4,42 @@ import { ScrollRegion } from "./scroll-region";
 
 type UsageState = "ready" | "empty" | "failed";
 
-type QuotaSummary = {
-  consumed: number;
-  quota: number | null;
-  remaining: number | null;
-  overage: number;
-};
+/* Only an active key's unused quota can still be spent. An expired or revoked
+   key keeps its consumption here, but its unused quota is gone, and adding it
+   up read as account credit: an expired 300-second playground grant showed
+   "270 seconds remaining", and one revoked unlimited key made the total
+   "Unlimited" (#305). */
+export type Availability =
+  | { kind: "none" }
+  | { kind: "unlimited" }
+  | { kind: "seconds"; remaining: number; activeKeys: number };
 
-export function summarizeQuota(keys: UsageKey[]): QuotaSummary {
+export function isActive(key: UsageKey, now: Date) {
+  return !key.revoked_at && !(key.expires_at && new Date(key.expires_at) < now);
+}
+
+export function summarizeQuota(
+  keys: UsageKey[],
+  now: Date,
+): { consumed: number; available: Availability } {
   const consumed = keys.reduce(
     (total, key) => total + key.consumed_audio_seconds,
     0,
   );
-  if (keys.some((key) => key.quota_audio_seconds === null)) {
-    return { consumed, quota: null, remaining: null, overage: 0 };
+  const active = keys.filter((key) => isActive(key, now));
+  if (active.length === 0) return { consumed, available: { kind: "none" } };
+  if (active.some((key) => key.quota_audio_seconds === null)) {
+    return { consumed, available: { kind: "unlimited" } };
   }
-  const quota = keys.reduce(
-    (total, key) => total + (key.quota_audio_seconds ?? 0),
+  const remaining = active.reduce(
+    (total, key) =>
+      total +
+      Math.max((key.quota_audio_seconds ?? 0) - key.consumed_audio_seconds, 0),
     0,
   );
   return {
     consumed,
-    quota,
-    remaining: Math.max(quota - consumed, 0),
-    overage: Math.max(consumed - quota, 0),
+    available: { kind: "seconds", remaining, activeKeys: active.length },
   };
 }
 
@@ -41,28 +53,60 @@ function seconds(value: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
-function QuotaBalance({ summary }: { summary: QuotaSummary }) {
-  if (summary.quota === null) {
+function availableLabel(available: Availability) {
+  switch (available.kind) {
+    case "none":
+      return "nothing; no key here is active";
+    case "unlimited":
+      return "unlimited, on an active key";
+    case "seconds":
+      return `${seconds(available.remaining)} seconds remaining on ${
+        available.activeKeys === 1
+          ? "the active key"
+          : `${available.activeKeys} active keys`
+      }`;
+  }
+}
+
+function GroupSummary({ keys, now }: { keys: UsageKey[]; now: Date }) {
+  const summary = summarizeQuota(keys, now);
+  return (
+    <p>
+      {seconds(summary.consumed)} seconds consumed. Available now:{" "}
+      {availableLabel(summary.available)}.
+    </p>
+  );
+}
+
+function KeyQuota({ usageKey: key, now }: { usageKey: UsageKey; now: Date }) {
+  const consumed = key.consumed_audio_seconds;
+  const quota = key.quota_audio_seconds;
+  const active = isActive(key, now);
+  if (quota === null) {
     return (
-      <span>Unlimited — {seconds(summary.consumed)} seconds consumed</span>
+      <span>
+        {active ? "Unlimited — " : ""}
+        {seconds(consumed)} seconds consumed{active ? "" : "; had no limit"}
+      </span>
     );
   }
-  // A non-null quota always has a numeric remaining; summarizeQuota only
-  // leaves it null when the quota itself is null, which returned above.
-  const quota = summary.quota;
-  const remaining = summary.remaining ?? 0;
-  const percentage =
-    quota === 0
-      ? summary.consumed === 0
-        ? "0"
-        : null
-      : ((summary.consumed / quota) * 100).toFixed(1);
+  const overage = Math.max(consumed - quota, 0);
+  const used =
+    overage > 0
+      ? `; over quota by ${seconds(overage)} seconds`
+      : quota === 0
+        ? ""
+        : ` (${((consumed / quota) * 100).toFixed(1)}% used)`;
+  const rest = !active
+    ? overage > 0 || consumed === quota
+      ? ""
+      : "; the rest can no longer be used"
+    : `; ${seconds(Math.max(quota - consumed, 0))} seconds remaining`;
   return (
     <span>
-      {seconds(summary.consumed)} of {seconds(quota)} seconds consumed;{" "}
-      {seconds(remaining)} seconds remaining
-      {percentage === null ? "; over quota" : ` (${percentage}% used)`}
-      {summary.overage > 0 ? ` by ${seconds(summary.overage)} seconds` : ""}
+      {seconds(consumed)} of {seconds(quota)} seconds consumed
+      {rest}
+      {used}
     </span>
   );
 }
@@ -78,7 +122,7 @@ function scopeLabel(scopes: string) {
 
 function keyStatus(key: UsageKey, now: Date) {
   if (key.revoked_at) return "Revoked";
-  if (key.expires_at && new Date(key.expires_at) < now) return "Expired";
+  if (!isActive(key, now)) return "Expired";
   return "Active";
 }
 
@@ -140,10 +184,19 @@ export function UsageTable({
           </p>
           <p>
             Quota is soft: checked when a session starts and recorded when it
-            ends, so concurrent or in-progress sessions can overrun it.
+            ends, so concurrent or in-progress sessions can overrun it. Expired
+            and revoked keys keep their usage here, but quota they did not use
+            has ended and is not available. Each free playground session uses
+            its own short-lived key; your remaining playground time is shown in
+            the playground.
           </p>
           <h2>Total</h2>
-          <QuotaBalance summary={summarizeQuota(keys)} />
+          {/* No "available" total: it would add a playground grant's quota to
+              an API key's, two allowances that cannot be spent on each other. */}
+          <p>
+            {seconds(summarizeQuota(keys, now).consumed)} seconds consumed
+            across all keys.
+          </p>
           {visibleProjects.map((project) => {
             const projectKeys = keys.filter(
               (key) => key.project_id === project.id,
@@ -151,7 +204,7 @@ export function UsageTable({
             return (
               <section key={project.id ?? "unattributed"}>
                 <h2>{project.name}</h2>
-                <QuotaBalance summary={summarizeQuota(projectKeys)} />
+                <GroupSummary keys={projectKeys} now={now} />
                 <ScrollRegion
                   className={styles.tableScroll}
                   label={`Key usage for ${project.name}`}
@@ -172,7 +225,7 @@ export function UsageTable({
                           <td>{keyStatus(key, now)}</td>
                           <td>{scopeLabel(key.scopes)}</td>
                           <td>
-                            <QuotaBalance summary={summarizeQuota([key])} />
+                            <KeyQuota usageKey={key} now={now} />
                           </td>
                         </tr>
                       ))}

@@ -116,7 +116,7 @@ describe("dashboard usage and quota", () => {
       />,
     );
 
-    expect(markup).toContain("75 seconds remaining");
+    expect(markup).toContain("75 seconds remaining on the active key");
     expect(markup).toContain("Unattributed");
     expect(markup).toContain("Revoked key");
     expect(markup).toContain("Expired key");
@@ -211,21 +211,88 @@ describe("dashboard usage and quota", () => {
     expect(markup).not.toContain("fixture-digest-must-not-render");
   });
 
-  it("calculates consumed, remaining, and soft-quota overage", () => {
+  const key = (fields: Partial<UsageKey>): UsageKey => ({
+    key_id: "key",
+    label: "Key",
+    project_id: "project-id",
+    revoked_at: null,
+    quota_audio_seconds: 300,
+    consumed_audio_seconds: 0,
+    expires_at: null,
+    scopes: "playground",
+    ...fields,
+  });
+  const yesterday = "2026-08-28T12:00:00.000Z";
+  const render = (keys: UsageKey[]) =>
+    renderToStaticMarkup(
+      <UsageTable
+        projects={[{ id: "project-id", name: "Playground" }]}
+        keys={keys}
+        now={now}
+      />,
+    );
+
+  // #305: unused quota on an ended key is history, not credit.
+  it("never counts an expired or revoked key's unused quota as available", () => {
+    const expired = key({ consumed_audio_seconds: 30, expires_at: yesterday });
+    const markup = render([expired]);
+    expect(markup).toContain("30 seconds consumed. Available now: nothing");
+    expect(markup).toContain(
+      "30 of 300 seconds consumed; the rest can no longer be used",
+    );
+    expect(markup).not.toContain("270");
+
+    const revokedUnlimited = key({
+      key_id: "revoked",
+      quota_audio_seconds: null,
+      consumed_audio_seconds: 45,
+      revoked_at: yesterday,
+    });
+    const withRevoked = render([expired, revokedUnlimited]);
+    expect(withRevoked).not.toContain("Unlimited");
+    expect(withRevoked).toContain("45 seconds consumed; had no limit");
+    expect(withRevoked).toContain("Available now: nothing");
+  });
+
+  it("counts only active keys when several grants share a project", () => {
+    const markup = render([
+      key({ key_id: "a", consumed_audio_seconds: 300, expires_at: yesterday }),
+      key({ key_id: "b", consumed_audio_seconds: 120, expires_at: yesterday }),
+      key({ key_id: "c", consumed_audio_seconds: 50 }),
+    ]);
+    expect(markup).toContain(
+      "470 seconds consumed. Available now: 250 seconds remaining on the active key",
+    );
+    expect(markup).toContain("<p>470 seconds consumed across all keys.</p>");
+  });
+
+  it("reports an over-quota key and an API key's remaining quota", () => {
     expect(
-      summarizeQuota([
-        {
-          key_id: "over-key",
-          label: "Over",
-          project_id: "project-id",
-          revoked_at: null,
-          quota_audio_seconds: 30,
-          consumed_audio_seconds: 35,
-          expires_at: null,
-          scopes: "asr",
-        },
-      ]),
-    ).toEqual({ consumed: 35, quota: 30, remaining: 0, overage: 5 });
+      summarizeQuota(
+        [
+          key({
+            key_id: "over",
+            quota_audio_seconds: 30,
+            consumed_audio_seconds: 35,
+          }),
+          key({
+            key_id: "api",
+            quota_audio_seconds: 100,
+            consumed_audio_seconds: 25,
+            scopes: "",
+          }),
+        ],
+        now,
+      ),
+    ).toEqual({
+      consumed: 60,
+      available: { kind: "seconds", remaining: 75, activeKeys: 2 },
+    });
+    expect(
+      render([key({ quota_audio_seconds: 30, consumed_audio_seconds: 35 })]),
+    ).toContain(
+      "35 of 30 seconds consumed; 0 seconds remaining; over quota by 5 seconds",
+    );
   });
 
   it("explains why an empty usage view has no percentage", () => {
