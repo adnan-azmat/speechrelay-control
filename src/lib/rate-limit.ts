@@ -53,6 +53,13 @@ export async function takeRateLimit(
   const db = getDb();
 
   return db.transaction(async (tx) => {
+    // Without this, two requests for the last slot both count before either
+    // inserts, and both are allowed (#286). There may be no row to lock, so the
+    // lock is on the bucket's hash, which serialises only this caller's own
+    // requests. A hash collision only makes two callers share a queue.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`rate_limit:${bucket}:${clientHash}`}, 0))`,
+    );
     // Retention happens on every write because a scheduled purge could stop while
     // identifying-adjacent rows remain past the one-hour retention promise.
     await tx
