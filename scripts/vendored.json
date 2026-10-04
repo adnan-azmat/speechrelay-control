@@ -1,9 +1,10 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "58437d7b4792a0d102754a61039dc6d634fb90e5"
+    "revision": "58f17451fd2739717cddc4bf6f99ab0c0a439810"
   },
   "files": {
+    "csp-hashes.mjs": "4fa37914c0a1846721e6cf354c9f158fc933f44e847a104bffff4aa68b6c9f21",
     "session-doctor.mjs": "110a8c0dcb15e922eccf71340ed7c6b6b5cf09fd51091b6d9ede063df1b95a79",
     "vendor-pin.mjs": "d7d432aafa2308373ab364eb66c436807855ece1e9af9be15587d6eef73fe06d"
   },

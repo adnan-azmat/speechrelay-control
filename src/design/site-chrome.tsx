@@ -90,11 +90,15 @@ export function AccountSignIn({ href }: { href: string }) {
 
 export function AccountSignedIn({
   name,
+  links = [],
   dashboardHref,
   signOutHref,
   signOutAction,
 }: {
   name: string | null;
+  /** The account's own destinations, before Dashboard. The playground passes
+      its saved recordings, so they are one step away from any page (#303). */
+  links?: readonly { href: string; label: string }[];
   dashboardHref: string;
   /** Where "Sign out" goes when it is a link. Ignored if `signOutAction` is given. */
   signOutHref?: string;
@@ -110,6 +114,11 @@ export function AccountSignedIn({
       {/* The name is the label for the two actions beside it, not a heading:
           a reader who cannot see the grouping still hears whose account it is. */}
       <span className={styles.accountName}>{name ?? "Your account"}</span>
+      {links.map(({ href, label }) => (
+        <a key={href} className={styles.accountAction} href={href}>
+          {label}
+        </a>
+      ))}
       <a className={styles.accountAction} href={dashboardHref}>
         Dashboard
       </a>

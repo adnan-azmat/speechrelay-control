@@ -1,7 +1,7 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "58437d7b4792a0d102754a61039dc6d634fb90e5"
+    "revision": "58f17451fd2739717cddc4bf6f99ab0c0a439810"
   },
   "revision": "2026-09-14.1",
   "files": {
@@ -18,7 +18,7 @@
     "icon.svg": "46d3621026297e6e8327d6cd539969d1c786e73bff5f45cf0940178ec2a0137b",
     "opengraph-image.png": "b9449de7dd0beea347da0df9ce894c9eb8f4598229488d7d8507bcf8b16e177b",
     "site-chrome.module.css": "386063c01411218a8d7c00dbca3397888d83b63a4a85193c09b5bc2b6cb37398",
-    "site-chrome.tsx": "1e3c500cf36d2a3fd07e5b3b3bdd566cc8c84378f5d11eecce65196843bc4bd9",
+    "site-chrome.tsx": "729d02f85b792203d946fb52de55176140a0931e9980f6c1bd25af4436d42043",
     "site-menu.tsx": "479c9a6970e53e08face2d5c52ca5058f2d095af0847bbd855aeb15d4a3a0bfe",
     "site-nav.tsx": "cf0923925834742788995582d186519535cc1d89cfd5fa9d8185ca078085b2c8",
     "sites.ts": "cd7151bb2295ac81e3ca82a7e3fc75dec1bc182b0c08ffa08ae2ac49141545e8",
