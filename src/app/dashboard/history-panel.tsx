@@ -185,6 +185,28 @@ export function HistoryPanel({
     headingRef.current?.focus();
   }
 
+  // Back from a recording names its row in the hash (#315). Next's client
+  // navigation sets no :target, so the list reads the hash itself, marks the
+  // row and puts focus on its name. New hooks stay last: the panel's tests
+  // mock hooks by call order.
+  const [returnedTo, setReturnedTo] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active || typeof window === "undefined") return;
+      const id = window.location.hash.slice(1);
+      if (!id.startsWith("recording-")) return;
+      setReturnedTo(id);
+      document
+        .getElementById(id)
+        ?.querySelector<HTMLAnchorElement>("a")
+        ?.focus();
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const hasRows = (sessions?.length ?? 0) > 0;
   const storageUnavailable = !storageLive;
   const { text: syncText, confirmedEmpty } = syncNotice(
@@ -279,7 +301,11 @@ export function HistoryPanel({
               <li
                 key={id}
                 id={`recording-${encodeURIComponent(id)}`}
-                className={styles.sessionRow}
+                className={
+                  returnedTo === `recording-${encodeURIComponent(id)}`
+                    ? `${styles.sessionRow} ${styles.returnedRow}`
+                    : styles.sessionRow
+                }
               >
                 <Link href={href} className={styles.sessionLink}>
                   <LocalTime

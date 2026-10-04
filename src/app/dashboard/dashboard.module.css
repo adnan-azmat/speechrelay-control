@@ -145,7 +145,8 @@
 
 /* Back from a recording lands on its row, marked with a rule and an indent
    as a transcript marks a turn. */
-.sessionRow:target {
+.sessionRow:target,
+.returnedRow {
   padding-left: var(--space-4);
   border-left: 3px solid var(--color-text);
 }
