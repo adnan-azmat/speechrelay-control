@@ -16,6 +16,7 @@ import {
   type TranscriptTurn,
 } from "@/lib/transcript";
 import styles from "../../dashboard.module.css";
+import { DownloadLink } from "../../download-link";
 import { LocalTime } from "../../local-time";
 import { DeletableSession } from "./deletable-session";
 import { PlayFrom, SessionAudio } from "./session-audio";
@@ -78,6 +79,7 @@ function Turn({
  */
 export function SessionDetail({ session }: { session: SessionDetailView }) {
   const base = `/api/sessions/${encodeURIComponent(session.session_id)}/download`;
+  const page = `/dashboard/sessions/${encodeURIComponent(session.session_id)}`;
   const speakers = [...new Set(session.turns.map((turn) => turn.speaker))];
   const timed = turnsAreTimed(session.turns);
   // Words nobody was matched to are not another person.
@@ -102,7 +104,7 @@ export function SessionDetail({ session }: { session: SessionDetailView }) {
       >
         <h2 id="session-audio-heading">Audio</h2>
         {session.has_audio ? (
-          <SessionAudio src={`${base}?format=audio`} />
+          <SessionAudio src={`${base}?format=audio`} returnTo={page} />
         ) : (
           <p>
             No audio is stored for this session, so there is nothing to play or
@@ -176,18 +178,34 @@ export function SessionDetail({ session }: { session: SessionDetailView }) {
             {session.transcript_status === "none" ? null : (
               <>
                 <li>
-                  <a href={base}>Transcript</a> — plain text, one block per
-                  speaker turn
+                  <DownloadLink
+                    href={base}
+                    returnTo={page}
+                    after=" — plain text, one block per speaker turn"
+                  >
+                    Transcript
+                  </DownloadLink>
                 </li>
                 <li>
-                  <a href={`${base}?format=json`}>Transcript data</a> — the
-                  stored events as JSON lines, with timings
+                  <DownloadLink
+                    href={`${base}?format=json`}
+                    returnTo={page}
+                    after=" — the stored events as JSON lines, with timings"
+                  >
+                    Transcript data
+                  </DownloadLink>
                 </li>
               </>
             )}
             {session.has_audio ? (
               <li>
-                <a href={`${base}?format=audio`}>Audio</a> — WAV
+                <DownloadLink
+                  href={`${base}?format=audio`}
+                  returnTo={page}
+                  after=" — WAV"
+                >
+                  Audio
+                </DownloadLink>
               </li>
             ) : null}
           </ul>

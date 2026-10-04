@@ -795,6 +795,36 @@ describe("sessions routes", () => {
       expect((await audio("a-playground", "token-a")).status).toBe(503);
     });
 
+    // #299: the dashboard asks for the same link as data, so it can explain
+    // a failure instead of following the redirect into a JSON page.
+    it("answers the same signed link as uncached JSON when asked with link=1", async () => {
+      const { db } = await seed();
+      await db
+        .update(storedSessions)
+        .set({ audioBlobPath: audioPath })
+        .where(eq(storedSessions.sessionId, "a-playground"));
+      const link = (sessionId: string, token: string) =>
+        download(
+          request(
+            `/api/sessions/${sessionId}/download?format=audio&link=1`,
+            token,
+          ),
+          params(sessionId),
+        );
+      const response = await link("a-playground", "token-a");
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      await expect(response.json()).resolves.toEqual({
+        url: "https://account.blob.core.windows.net/content/signed",
+      });
+      expect(signed).toEqual([
+        [audioPath, new Date(NOW.valueOf() + 60_000), "a-playground.wav"],
+      ]);
+      // Another account's session is refused before any signing.
+      expect((await link("a-playground", "token-b")).status).toBe(404);
+      expect(signed).toHaveLength(1);
+    });
+
     it("refuses foreign, deleted, expired, erased and misplaced audio like a missing session", async () => {
       const { db } = await seed();
       await db

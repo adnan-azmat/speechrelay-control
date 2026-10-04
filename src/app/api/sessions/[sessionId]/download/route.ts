@@ -23,6 +23,20 @@ export async function GET(
     }
     // Audio is never proxied through this app. The signed URL must not be
     // cached or leak through a Referer.
+    if (new URL(request.url).searchParams.get("link") === "1") {
+      // The dashboard's download link asks for the URL as data, so a failure
+      // above is a status it can explain instead of a page replaced by JSON
+      // (#299). Same single-blob, 60-second link as the redirect.
+      return Response.json(
+        { url: audio.url },
+        {
+          headers: {
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+          },
+        },
+      );
+    }
     return new Response(null, {
       status: 303,
       headers: {

@@ -1,7 +1,13 @@
-import type { ReactElement, ReactNode } from "react";
+import type {
+  MouseEvent,
+  MouseEventHandler,
+  ReactElement,
+  ReactNode,
+} from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HistoryPanel } from "@/app/dashboard/history-panel";
 import { DeleteSession } from "@/app/dashboard/delete-session";
+import { DownloadLink } from "@/app/dashboard/download-link";
 import {
   HISTORY_DEADLINE_MS,
   type HistoryResult,
@@ -61,6 +67,7 @@ vi.mock("react", async (original) => ({
 
 type Props = {
   children?: ReactNode;
+  href?: string;
   onClick?: () => Promise<void> | void;
   onDeleted?: Parameters<typeof DeleteSession>[0]["onDeleted"];
   sessionId?: string;
@@ -227,4 +234,45 @@ describe("confirmed deletions stay out of later reads (#292)", () => {
       expect(view.text()).toContain("Session history checked.");
     },
   );
+});
+
+describe("a failed download stays on the page (#299)", () => {
+  it("asks once per press, keeps the page, and offers sign-in back to it", async () => {
+    hooks.slots = [];
+    let tree!: ReactElement;
+    const render = () => {
+      hooks.index = 0;
+      tree = DownloadLink({
+        href: "/api/sessions/s1/download",
+        returnTo: "/dashboard/sessions/s1",
+        children: "Transcript",
+      });
+    };
+    render();
+    const answer = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn(() => answer.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const preventDefault = vi.fn();
+    // The link's real handler takes the click event; only preventDefault is read.
+    const press = () =>
+      (
+        nodes(tree).find((node) => node.type === "a")!.props
+          .onClick as unknown as MouseEventHandler
+      )({ preventDefault } as unknown as MouseEvent);
+
+    press();
+    render();
+    press();
+    expect(preventDefault).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    answer.resolve(Response.json({ error: {} }, { status: 401 }));
+    for (let i = 0; i < 40; i++) await Promise.resolve();
+    render();
+    expect(words(tree)).toContain("Your sign-in has ended");
+    expect(
+      nodes(tree).find((node) => words(node).trim() === "Sign in again")!.props
+        .href,
+    ).toBe("/signin?callbackUrl=%2Fdashboard%2Fsessions%2Fs1");
+  });
 });

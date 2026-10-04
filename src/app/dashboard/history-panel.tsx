@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { durationLabel, retentionLabel } from "@/lib/dashboard/presentation";
 import styles from "./dashboard.module.css";
 import { DeleteSession } from "./delete-session";
+import { DownloadLink } from "./download-link";
 import { LocalTime } from "./local-time";
 import {
   loadHistory,
@@ -275,17 +276,22 @@ export function HistoryPanel({
                       : "Open transcript"}
                   </Link>
                   {session.has_transcript === false ? null : (
-                    <a href={download} aria-describedby={startedId}>
+                    <DownloadLink
+                      href={download}
+                      returnTo="/dashboard/sessions"
+                      aria-describedby={startedId}
+                    >
                       Download transcript
-                    </a>
+                    </DownloadLink>
                   )}
                   {session.has_audio === false ? null : (
-                    <a
+                    <DownloadLink
                       href={`${download}?format=audio`}
+                      returnTo="/dashboard/sessions"
                       aria-describedby={startedId}
                     >
                       Download audio
-                    </a>
+                    </DownloadLink>
                   )}
                   <DeleteSession
                     sessionId={id}

@@ -431,3 +431,73 @@ export function singleFlight() {
     }
   };
 }
+
+/**
+ * What a download press established (#299). Followed as a plain link, a
+ * failed download replaced the page with the route's raw JSON. The page now
+ * asks first and stays put: a transcript arrives as a file to save, audio as
+ * a freshly signed storage link (never proxied through this app), and a
+ * failure as a reason the page can explain.
+ */
+export type DownloadOutcome =
+  | { kind: "file"; blob: Blob; filename: string }
+  | { kind: "link"; url: string }
+  | {
+      kind: "failed";
+      reason: "authentication-required" | "gone" | "unavailable";
+    };
+
+const unavailable = { kind: "failed", reason: "unavailable" } as const;
+
+// The route quotes the file name it sets; anything else falls back to a
+// generic name rather than trusting an unexpected header.
+function attachmentName(header: string | null, fallback: string) {
+  return /filename="([^"\\/]+)"/.exec(header ?? "")?.[1] ?? fallback;
+}
+
+/**
+ * `href` is the download link as rendered. Audio asks the route for its
+ * signed link as JSON (`link=1`) instead of following the 303, so a failure
+ * is a status the page can read rather than a navigation.
+ */
+export function requestDownload(
+  href: string,
+  fetchImpl: Fetch = fetch,
+): Promise<DownloadOutcome> {
+  const url = new URL(href, "http://relative.invalid");
+  const audio = url.searchParams.get("format") === "audio";
+  if (audio) url.searchParams.set("link", "1");
+  return withDeadline<DownloadOutcome>(
+    async (bound) => {
+      try {
+        const response = await fetchImpl(`${url.pathname}${url.search}`, {
+          signal: bound,
+        });
+        if (response.status === 401)
+          return { kind: "failed", reason: "authentication-required" };
+        if (response.status === 404) return { kind: "failed", reason: "gone" };
+        if (!response.ok) return unavailable;
+        if (audio) {
+          const link = record(await response.json()).url;
+          return typeof link === "string" && link.startsWith("https://")
+            ? { kind: "link", url: link }
+            : unavailable;
+        }
+        return {
+          kind: "file",
+          blob: await response.blob(),
+          filename: attachmentName(
+            response.headers.get("content-disposition"),
+            url.searchParams.get("format") === "json"
+              ? "transcript.jsonl"
+              : "transcript.txt",
+          ),
+        };
+      } catch {
+        return unavailable;
+      }
+    },
+    () => unavailable,
+    HISTORY_DEADLINE_MS,
+  );
+}

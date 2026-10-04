@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { clockLabel } from "@/lib/transcript";
 import styles from "../../dashboard.module.css";
+import { DownloadLink } from "../../download-link";
 
 const PLAYER_ID = "session-audio";
 
@@ -26,7 +27,13 @@ const LINK_LIFETIME_MS = 50_000;
  * An error takes the same path once; a second failure without progress ends
  * in a message, so audio that is really gone cannot loop.
  */
-export function SessionAudio({ src }: { src: string }) {
+export function SessionAudio({
+  src,
+  returnTo,
+}: {
+  src: string;
+  returnTo: string;
+}) {
   const ref = useRef<HTMLAudioElement>(null);
   const signedAt = useRef(0);
   const retried = useRef(false);
@@ -114,7 +121,9 @@ export function SessionAudio({ src }: { src: string }) {
       {failed ? (
         <p role="alert">
           The audio could not be loaded. Reload the page to try again, or{" "}
-          <a href={src}>download the audio</a>.
+          <DownloadLink href={src} returnTo={returnTo} after=".">
+            download the audio
+          </DownloadLink>
         </p>
       ) : null}
     </>
