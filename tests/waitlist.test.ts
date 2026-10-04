@@ -6,7 +6,7 @@ import { freshDb } from "./helpers/db";
 const WWW_ORIGIN = "https://www.speechrelay.online";
 
 function request(
-  body: object,
+  body: object | string,
   { ip = "203.0.113.10", origin }: { ip?: string; origin?: string } = {},
 ) {
   return new Request("http://x/api/waitlist", {
@@ -16,7 +16,7 @@ function request(
       "x-forwarded-for": ip,
       ...(origin ? { origin } : {}),
     },
-    body: JSON.stringify(body),
+    body: typeof body === "string" ? body : JSON.stringify(body),
   });
 }
 
@@ -52,6 +52,22 @@ describe("API access waitlist", () => {
     expect(info).toHaveBeenCalledWith("waitlist_signup", { count: 1 });
     info.mockRestore();
   });
+
+  it.each(["null", "[]", "42", "not json"])(
+    "answers 400 to the body %s without storing anything",
+    async (body) => {
+      const { db } = await freshDb();
+      const response = await POST(request(body, { origin: WWW_ORIGIN }));
+      expect(response.status).toBe(400);
+      expect(response.headers.get("access-control-allow-origin")).toBe(
+        WWW_ORIGIN,
+      );
+      await expect(response.json()).resolves.toEqual({
+        error: { code: "bad_request", message: "Invalid request body" },
+      });
+      expect(await db.select().from(apiAccessWaitlist)).toEqual([]);
+    },
+  );
 
   it("updates a duplicate email instead of adding another row", async () => {
     const { db } = await freshDb();

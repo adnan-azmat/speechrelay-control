@@ -1,7 +1,7 @@
 import { siteHref } from "@/design/sites";
 import { apiAccessWaitlist } from "@/db/schema";
 import { getDb } from "@/db/client";
-import { corsHeaders, error } from "@/lib/http";
+import { corsHeaders, error, readJsonObject } from "@/lib/http";
 import { clientAddress, takeRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -50,18 +50,8 @@ export async function POST(request: Request) {
     return error("rate_limited", "Too many requests", 429, headers);
   }
 
-  let body: {
-    email?: unknown;
-    name?: unknown;
-    organization?: unknown;
-    companyOrUseCase?: unknown;
-    needsFourSpeakers?: unknown;
-  };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    return badRequest("bad_request", "Invalid request body");
-  }
+  const body = await readJsonObject(request);
+  if (!body) return badRequest("bad_request", "Invalid request body");
   const email =
     typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   if (!EMAIL.test(email))
@@ -104,8 +94,11 @@ export async function POST(request: Request) {
     typeof body.organization === "string"
       ? body.organization.trim() || null
       : null;
-  const companyOrUseCase = body.companyOrUseCase?.trim() || null;
-  const needsFourSpeakers = body.needsFourSpeakers ?? false;
+  const companyOrUseCase =
+    typeof body.companyOrUseCase === "string"
+      ? body.companyOrUseCase.trim() || null
+      : null;
+  const needsFourSpeakers = body.needsFourSpeakers === true;
   await getDb()
     .insert(apiAccessWaitlist)
     .values({

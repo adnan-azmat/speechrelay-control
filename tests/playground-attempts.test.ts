@@ -90,12 +90,19 @@ describe("playground attempts route", () => {
     expect(await db.select().from(playgroundAttempts)).toEqual([]);
   });
 
-  it("rejects malformed JSON without inserting a row", async () => {
-    const { db } = await freshDb();
-    enablePlayground();
-    expect((await POST(request("not json")))!.status).toBe(400);
-    expect(await db.select().from(playgroundAttempts)).toEqual([]);
-  });
+  it.each(["not json", "null", "[]", '"fleet_down"'])(
+    "answers 400 to the body %s without inserting a row",
+    async (body) => {
+      const { db } = await freshDb();
+      enablePlayground();
+      const response = (await POST(request(body)))!;
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: { code: "bad_request", message: "Invalid request body" },
+      });
+      expect(await db.select().from(playgroundAttempts)).toEqual([]);
+    },
+  );
 
   it("records the existing session user when one is available", async () => {
     const { db } = await freshDb();

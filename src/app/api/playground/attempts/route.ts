@@ -1,7 +1,7 @@
 import { getDb } from "@/db/client";
 import { playgroundAttempts } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth/session";
-import { corsHeaders, error } from "@/lib/http";
+import { corsHeaders, error, readJsonObject } from "@/lib/http";
 import { clientAddress, takeRateLimit } from "@/lib/rate-limit";
 import { getPlaygroundConfig } from "@/lib/playground";
 import { requestOriginFailure } from "@/lib/request-origin";
@@ -74,12 +74,8 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { reason?: unknown };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    return badRequest("Invalid request body", cors);
-  }
+  const body = await readJsonObject(request);
+  if (!body) return badRequest("Invalid request body", cors);
   if (body.reason !== "fleet_down" && body.reason !== "at_capacity") {
     return badRequest("reason must be fleet_down or at_capacity", cors);
   }

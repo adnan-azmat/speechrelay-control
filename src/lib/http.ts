@@ -21,3 +21,21 @@ export function corsHeaders(origin: string): Headers {
     Vary: "Origin",
   });
 }
+
+/* A request body that must be a JSON object. `null`, an array or a bare value
+   parses as valid JSON, so a cast alone lets a route read a field of `null`
+   and answer 500 instead of its 400 (#294). Answers null for every body that
+   is not an object. */
+export async function readJsonObject(
+  request: Request,
+): Promise<Record<string, unknown> | null> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return null;
+  }
+  return body !== null && typeof body === "object" && !Array.isArray(body)
+    ? (body as Record<string, unknown>)
+    : null;
+}
