@@ -61,10 +61,6 @@ export class BlobStore implements ContentBlobClient, ContentBlobPageClient {
     return this.blobs.get(blobName) ?? null;
   }
 
-  async listBlobNames(prefix: string) {
-    return this.names(prefix);
-  }
-
   async deleteBlob(blobName: string) {
     if (this.deletesBeforeFailure-- <= 0) throw new Error("injected");
     this.blobs.delete(blobName);

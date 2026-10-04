@@ -226,6 +226,48 @@ describe("account deletion", () => {
     await rm(keyPath, { recursive: true, force: true });
   });
 
+  it("bounds one request's blob work and leaves the rest to later passes (#287)", async () => {
+    const { db, store, keyPath, projectId } = await seed();
+    for (let i = 0; i < 340; i += 1)
+      store.put(`content/v1/30d/play-key/bulk-${String(i).padStart(3, "0")}/`);
+    const deletes = vi.spyOn(store, "deleteBlob");
+    const pages = vi.spyOn(store, "listBlobNamePage");
+
+    expect(await requestAccountDeletion("user-a", store, NOW)).toEqual({
+      status: "pending",
+    });
+    expect(pages.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(deletes.mock.calls.length).toBeLessThanOrEqual(25);
+
+    // A second press from settings reaches the owner the first one did not:
+    // each intent takes a page per tier, so one request attempts one owner.
+    await requestAccountDeletion("user-a", store, new Date(NOW.valueOf() + 1));
+    const attempts = await db
+      .select({
+        owner: contentDeletions.owner,
+        attempts: contentDeletions.attempts,
+      })
+      .from(contentDeletions);
+    expect(new Set(attempts.map((row) => row.owner))).toEqual(
+      new Set(["play-key", projectId]),
+    );
+    expect(attempts.every((row) => row.attempts >= 1)).toBe(true);
+    expect(deletes.mock.calls.length).toBeLessThanOrEqual(50);
+    expect(store.names("content/v1/30d/play-key/").length).toBeGreaterThan(0);
+
+    let finalized = 0;
+    for (let run = 0; run < 100 && finalized === 0; run += 1) {
+      const at = new Date(AFTER_GRACE.valueOf() + run);
+      finalized = (await runRetentionSweep(store, at))
+        .accountDeletionsFinalized;
+    }
+    expect(finalized).toBe(1);
+    expect(store.names("content/v1/")).toEqual([]);
+    expect(await db.select().from(users)).toEqual([]);
+
+    await rm(keyPath, { recursive: true, force: true });
+  });
+
   it("refuses to strand an owned organization's other member", async () => {
     const { db, store, keyPath } = await seed();
     await db.insert(users).values({ id: "user-b", email: "b@example.test" });

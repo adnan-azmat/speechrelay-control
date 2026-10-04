@@ -68,8 +68,6 @@ export interface ContentBlobClient {
     maxBytes?: number,
     signal?: AbortSignal,
   ): Promise<string | null>;
-  /** Every blob name under a prefix, at any depth. */
-  listBlobNames(prefix: string): Promise<string[]>;
   /** Deletes a blob and its snapshots; a missing blob is not an error. */
   deleteBlob(blobName: string, signal?: AbortSignal): Promise<void>;
   /** A read-only HTTPS URL for exactly this blob, served as an attachment. */
@@ -294,13 +292,6 @@ export function containerContentClient(
           throw cause;
         });
       return body ? body.toString("utf8") : null;
-    },
-    async listBlobNames(prefix) {
-      const names: string[] = [];
-      for await (const blob of container.listBlobsFlat({ prefix })) {
-        names.push(blob.name);
-      }
-      return names;
     },
     async deleteBlob(blobName, signal) {
       await container

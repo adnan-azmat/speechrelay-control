@@ -15,10 +15,7 @@ import {
   storedSessions,
   users,
 } from "@/db/schema";
-import {
-  contentBlobClientFromEnv,
-  type ContentBlobClient,
-} from "@/lib/content-blob";
+import { contentBlobClientFromEnv } from "@/lib/content-blob";
 import { classifyFailure } from "@/lib/errors";
 import {
   adoptUnprojected,
@@ -29,6 +26,7 @@ import { reconcileLedger } from "@/lib/playground-ledger";
 import {
   LATE_UPLOAD_GRACE_MS,
   retryContentDeletionsForOwners,
+  type DeletionClient,
 } from "@/lib/content-deletion";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -64,7 +62,7 @@ type DeletionScope = {
  */
 export async function requestAccountDeletion(
   userId: string,
-  client: ContentBlobClient | null = contentBlobClientFromEnv(),
+  client: DeletionClient | null = contentBlobClientFromEnv(),
   now = new Date(),
 ): Promise<AccountDeletionResult> {
   const db = getDb();

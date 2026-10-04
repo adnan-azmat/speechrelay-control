@@ -25,7 +25,6 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 // upload succeeds, so content can land after deletion was requested. A day
 // covers the ship cadence and a longer storage outage.
 export const LATE_UPLOAD_GRACE_MS = 24 * 60 * 60 * 1000;
-const MAX_INTENTS_PER_PASS = 20;
 
 export type ErasureStatus = { status: "pending" | "complete" };
 
@@ -217,13 +216,31 @@ export async function retryContentDeletions(
   client: DeletionClient | null = contentBlobClientFromEnv(),
   now = new Date(),
 ) {
-  if (!client) return { attempted: 0, failed: 0 };
-  const db = getDb();
-  const { keyIds, projectIds } = await contentOwners(db, userId);
-  const budget = new ScanBudget(10_000);
+  if (!client) return { attempted: 0, failed: 0, pages: 0 };
+  const { keyIds, projectIds } = await contentOwners(getDb(), userId);
+  return retryContentDeletionsForOwners(
+    [...keyIds, ...projectIds],
+    client,
+    now,
+  );
+}
+
+/**
+ * Retries an explicit owner set within one request's share (#287): account
+ * deletion used to list and delete every blob under each owner in the
+ * request. What the share leaves stays pending for the next request and the
+ * daily sweep.
+ */
+export async function retryContentDeletionsForOwners(
+  owners: string[],
+  client: DeletionClient,
+  now = new Date(),
+  signal?: AbortSignal,
+) {
+  const budget = new ScanBudget(10_000, signal);
   try {
     return await retryDeletionsBounded(
-      [...keyIds, ...projectIds],
+      owners,
       client,
       now,
       budget,
@@ -338,95 +355,4 @@ export async function retryDeletionsBounded(
       );
   }
   return { attempted, failed, pages };
-}
-
-/** Retries an explicit owner set while an account deletion is in progress. */
-export async function retryContentDeletionsForOwners(
-  owners: string[],
-  client: ContentBlobClient,
-  now = new Date(),
-) {
-  const db = getDb();
-  const uniqueOwners = [...new Set(owners)];
-  if (uniqueOwners.length === 0) return { attempted: 0, failed: 0 };
-  const intents = await db
-    .select()
-    .from(contentDeletions)
-    .where(
-      and(
-        isNull(contentDeletions.completedAt),
-        inArray(contentDeletions.owner, uniqueOwners),
-      ),
-    )
-    .orderBy(asc(contentDeletions.requestedAt))
-    .limit(MAX_INTENTS_PER_PASS);
-  return attemptIntents(client, intents, now);
-}
-
-async function attemptIntents(
-  client: ContentBlobClient,
-  intents: (typeof contentDeletions.$inferSelect)[],
-  now: Date,
-) {
-  const db = getDb();
-  let attempted = 0;
-  let failed = 0;
-  for (const intent of intents) {
-    attempted += 1;
-    let completedAt: Date | null = null;
-    try {
-      const names = await listContent(client, intent.owner, intent.sessionId);
-      // Manifest first: sync never materialises a directory without one, so a
-      // pass interrupted halfway cannot bring the session back.
-      const manifests = names.filter((name) => name.endsWith("/manifest.json"));
-      for (const name of manifests) await client.deleteBlob(name);
-      for (const name of names) {
-        if (!manifests.includes(name)) await client.deleteBlob(name);
-      }
-      if (
-        now >= intent.settleAfter &&
-        (await listContent(client, intent.owner, intent.sessionId)).length === 0
-      ) {
-        completedAt = now;
-      }
-    } catch (cause) {
-      failed += 1;
-      // The error type only: blob names carry key ids.
-      console.error(
-        `content_delete.failed error=${cause instanceof Error ? cause.name : "unknown"}`,
-      );
-    }
-    await db
-      .update(contentDeletions)
-      .set({
-        attempts: sql`${contentDeletions.attempts} + 1`,
-        lastAttemptAt: now,
-        completedAt,
-      })
-      .where(
-        and(
-          eq(contentDeletions.owner, intent.owner),
-          eq(contentDeletions.sessionId, intent.sessionId),
-          // A newer erasure request reopens a row; never mark that one done.
-          eq(contentDeletions.requestedAt, intent.requestedAt),
-        ),
-      );
-  }
-  return { attempted, failed };
-}
-
-async function listContent(
-  client: ContentBlobClient,
-  owner: string,
-  sessionId: string,
-) {
-  const session = sessionId ? `${quoteSegment(sessionId)}/` : "";
-  const lists = await Promise.all(
-    CONTENT_TIERS.map((tier) =>
-      client.listBlobNames(
-        `${contentPrefix()}/${tier}/${quoteSegment(owner)}/${session}`,
-      ),
-    ),
-  );
-  return lists.flat();
 }

@@ -756,7 +756,6 @@ describe("sessions routes", () => {
       blob.client = {
         listSessionDirectories: async () => [],
         readText: async () => null,
-        listBlobNames: async () => [],
         deleteBlob: async () => {},
         signReadUrl: async (name, expiresOn, downloadName) => {
           signed.push([name, expiresOn, downloadName]);

@@ -9,6 +9,7 @@ import {
   playgroundErasureStatus,
   requestPlaygroundErasure,
   retryContentDeletions,
+  retryContentDeletionsForOwners,
 } from "@/lib/content-deletion";
 import { deleteSession } from "@/lib/sessions";
 import { syncSessionsForUser } from "@/lib/session-sync";
@@ -193,6 +194,27 @@ describe("content deletion", () => {
       audioSeconds: playgroundManifest.audio_seconds,
     });
     expect(row?.deletedAt).not.toBeNull();
+  });
+
+  it("starts no blob work for a cancelled request and keeps the intent", async () => {
+    const { db, store } = await seed();
+    await syncSessionsForUser("user-a", store);
+    store.deletesBeforeFailure = 0;
+    await deleteSession("user-a", "s1", store);
+    const before = await db.select().from(contentDeletions);
+    store.deletesBeforeFailure = Infinity;
+    const listings = store.listings.length;
+
+    expect(
+      await retryContentDeletionsForOwners(
+        ["key-a"],
+        store,
+        NOW,
+        AbortSignal.abort(),
+      ),
+    ).toEqual({ attempted: 0, failed: 0, pages: 0 });
+    expect(store.listings.length).toBe(listings);
+    expect(await db.select().from(contentDeletions)).toEqual(before);
   });
 
   it("erases every playground key of the account and nothing the organization owns", async () => {
