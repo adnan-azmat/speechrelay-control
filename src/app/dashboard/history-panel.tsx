@@ -62,6 +62,12 @@ function storedLabel(session: HistorySession): string | null {
   return "Nothing to open";
 }
 
+function loadFailedText(listShown: boolean): string {
+  return listShown
+    ? "Could not refresh session history. Showing the last loaded list."
+    : "Unable to load session history.";
+}
+
 export function HistoryPanel({
   storageLive = false,
   initialHistory,
@@ -134,10 +140,15 @@ export function HistoryPanel({
     if (result === undefined || !mounted.current) return;
     setChecking(false);
     apply(result);
+    // A failed press is told once, in the status the press already speaks
+    // through, and the alert below stays away rather than repeat it (#322). An
+    // expired sign-in is left to the alert, which carries the sign-in link.
     setNotice(
       result.ok
         ? "Session history checked."
-        : "Could not check session history.",
+        : result.authenticationRequired
+          ? ""
+          : loadFailedText(!!sessions),
     );
   }
 
@@ -155,6 +166,9 @@ export function HistoryPanel({
     if (!result.ok) {
       setLoadFailed(true);
       setAuthenticationRequired(!!result.authenticationRequired);
+      // An earlier press's notice may hold the alert's sentence, which would
+      // keep this failure's alert from showing.
+      setNotice("");
       return;
     }
     // A page that loaded answers the earlier failure's alert.
@@ -215,6 +229,7 @@ export function HistoryPanel({
     hasRows,
   );
   const showSync = storageLive && !loading && !loadFailed;
+  const failedText = loadFailedText(!!sessions);
   return (
     <section aria-labelledby="session-history-heading">
       <h2 id="session-history-heading" ref={headingRef} tabIndex={-1}>
@@ -228,12 +243,8 @@ export function HistoryPanel({
           Your sign-in has expired. Sign in again to check session history.{" "}
           <a href={sessionsSignIn}>Sign in to continue</a>
         </p>
-      ) : loadFailed ? (
-        <p role="alert">
-          {sessions
-            ? "Could not refresh session history. Showing the last loaded list."
-            : "Unable to load session history."}
-        </p>
+      ) : loadFailed && notice !== failedText ? (
+        <p role="alert">{failedText}</p>
       ) : null}
       {storageUnavailable ? (
         <>

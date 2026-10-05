@@ -72,6 +72,7 @@ type Props = {
   onDeleted?: Parameters<typeof DeleteSession>[0]["onDeleted"];
   sessionId?: string;
   ref?: { current: unknown };
+  role?: string;
 };
 type Element = ReactElement<Props>;
 const nodes = (node: ReactNode): Element[] =>
@@ -103,6 +104,12 @@ function mount(initialHistory?: HistoryResult) {
   render();
   return {
     text: () => words(tree),
+    region: (role: "status" | "alert") =>
+      nodes(tree)
+        .filter((node) => node.props.role === role)
+        .map(words)
+        .join(" ")
+        .trim(),
     rows: () =>
       nodes(tree)
         .filter((node) => node.type === DeleteSession)
@@ -192,6 +199,71 @@ describe("history recovery (#291)", () => {
       expect(view.text()).not.toContain(alert);
     },
   );
+});
+
+describe("a failed Check again is said once (#322)", () => {
+  const failure =
+    "Could not refresh session history. Showing the last loaded list.";
+  const count = (text: string, part: string) => text.split(part).length - 1;
+
+  it("states one failure per press in the status, keeps the list, and clears on success", async () => {
+    const responses = [
+      new Response(null, { status: 503 }),
+      new Response(null, { status: 503 }),
+      body(["a", "b"]),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => responses.shift()!),
+    );
+    const view = mount(page(["a"]));
+
+    for (let press = 0; press < 2; press++) {
+      await view.button("Check again")!.props.onClick!();
+      await view.settle();
+      expect(count(view.text(), failure)).toBe(1);
+      expect(view.region("status")).toBe(failure);
+      expect(view.region("alert")).toBe("");
+      expect(view.rows()).toEqual(["a"]);
+    }
+
+    await view.button("Check again")!.props.onClick!();
+    await view.settle();
+    expect(view.text()).toContain("Session history checked.");
+    expect(view.text()).not.toContain(failure);
+    expect(view.rows()).toEqual(["a", "b"]);
+  });
+
+  it("leaves an expired sign-in to the alert and its link", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 401 })),
+    );
+    const view = mount(page(["a"]));
+    await view.button("Check again")!.props.onClick!();
+    await view.settle();
+    expect(view.region("status")).toBe("");
+    expect(view.region("alert")).toContain("Your sign-in has expired.");
+  });
+
+  it("shows a failed older page after a failed press", async () => {
+    const responses = [
+      new Response(null, { status: 503 }),
+      new Response(null, { status: 503 }),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => responses.shift()!),
+    );
+    const view = mount(page(["a"], "cursor-1"));
+    await view.button("Check again")!.props.onClick!();
+    await view.settle();
+    await view.button("Load older sessions")!.props.onClick!();
+    await view.settle();
+    // The new failure is announced by the alert, not left in the old status.
+    expect(view.region("status")).toBe("");
+    expect(view.region("alert")).toBe(failure);
+  });
 });
 
 describe("confirmed deletions stay out of later reads (#292)", () => {
