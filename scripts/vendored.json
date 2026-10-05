@@ -1,7 +1,7 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "19579dd174955c4795869f9047c36b776c58d7e2"
+    "revision": "5a1a19e3e80a241be8a4b3d6b611ba9914dac112"
   },
   "files": {
     "csp-hashes.mjs": "4fa37914c0a1846721e6cf354c9f158fc933f44e847a104bffff4aa68b6c9f21",

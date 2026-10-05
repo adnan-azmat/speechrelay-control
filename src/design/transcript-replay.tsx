@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from "react";
-import cues from "./transcript-cues.json";
+import timing from "./transcript-cues.json";
 import styles from "./transcript-replay.module.css";
 
 const MOTION_QUERY = "(prefers-reduced-motion: reduce)";
@@ -29,10 +29,8 @@ export const CONVERSATION_TRANSCRIPT: readonly Turn[] = [
 
 export function RecordedTranscriptReplay({
   className,
-  variant = "marketing",
 }: {
   className?: string;
-  variant?: "marketing" | "playground";
 }) {
   const [playback, setPlayback] = useState<Playback>("static");
   const [position, setPosition] = useState(0);
@@ -54,7 +52,6 @@ export function RecordedTranscriptReplay({
   const audio = useRef<HTMLAudioElement>(null);
   const positionRef = useRef(0);
   const request = useRef(0);
-  const timing = cues[variant];
 
   useEffect(() => {
     const player = audio.current;
@@ -185,12 +182,6 @@ export function RecordedTranscriptReplay({
   };
   const showAll =
     playback === "static" || playback === "complete" || reducedMotion;
-  const turns = CONVERSATION_TRANSCRIPT.map(
-    (turn): Turn =>
-      variant === "playground" && turn.id === "river"
-        ? { ...turn, speaker: "mara" }
-        : turn,
-  );
   const renderTurn = (turn: Turn, index: number) => {
     const cue = timing.turns[index]!;
     const speaking =
@@ -329,7 +320,7 @@ export function RecordedTranscriptReplay({
       </div>
       <audio
         ref={audio}
-        src={`/audio/conversation-cafe-${variant}.mp3`}
+        src="/audio/conversation-cafe.mp3"
         preload="auto"
         muted={!sound}
         onPlaying={() => setBuffering(false)}
@@ -347,10 +338,12 @@ export function RecordedTranscriptReplay({
         }}
       />
       <div className={styles.stage}>
-        {renderTurn(turns[0]!, 0)}
+        {renderTurn(CONVERSATION_TRANSCRIPT[0]!, 0)}
         <div className={styles.overlap}>
           <div className={styles.overlapTurns}>
-            {turns.slice(1).map((turn, index) => renderTurn(turn, index + 1))}
+            {CONVERSATION_TRANSCRIPT.slice(1).map((turn, index) =>
+              renderTurn(turn, index + 1),
+            )}
           </div>
         </div>
       </div>

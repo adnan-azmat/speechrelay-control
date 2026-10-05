@@ -25,10 +25,10 @@ They were made with a throwaway script — fontTools to instance the variable fo
 
 `RecordedTranscriptReplay` uses the authored Café example selected in #223.
 Its cue times are in `transcript-cues.json`; they illustrate speech and are not
-measured transcription latency. The marketing and playground variants use three
-and two synthetic voices respectively. Each host that renders the component must
-serve its matching `public/audio/conversation-cafe-{variant}.mp3` from its own
-origin. The marketing asset lives in www and the playground asset in play; the
+measured transcription latency. It has three synthetic voices, Mara, Jon and
+Noor, on www and in the playground alike (#331; the playground once had a
+two-voice copy). Each host that renders the component must serve the same
+`public/audio/conversation-cafe.mp3` from its own origin: www and play do; the
 other consumers vendor the component but do not render it or load audio.
 
 Authoring uses Kokoro 0.9.4 (Apache-2.0 model), voices af_heart, am_fenrir and

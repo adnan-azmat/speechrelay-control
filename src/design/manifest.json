@@ -1,7 +1,7 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "19579dd174955c4795869f9047c36b776c58d7e2"
+    "revision": "5a1a19e3e80a241be8a4b3d6b611ba9914dac112"
   },
   "revision": "2026-09-14.1",
   "files": {
@@ -9,7 +9,7 @@
     "OFL-ibm-plex-mono.txt": "23b0a9d0c6d3f140a0b77e483c5cfa6bba574325ef5cb189ed9f2fec4884533f",
     "OFL-ibm-plex-sans.txt": "d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd",
     "OFL-source-serif-4.txt": "18aabf190848725e2576eefb5c29ba06aac1029d02132252a7f312eac2e50cf3",
-    "README.md": "80fa9fbcc3ff20800e42492376578ac09072d87cc02098ab879eb29d881e9e44",
+    "README.md": "9d8588ceb63156e62d52280b521ae93fbb3bb729a30f289782cb59adf1142e0b",
     "apple-icon.png": "286ca434f308f5189db3d6eae22e537c2358a8a3b3f9bd924e9f53ea4e595002",
     "base.css": "e886da9eb91f845af69630912529582c7e48cbf02984783fea58b462fde52420",
     "favicon.ico": "0f3dd97ccfd7adb7da8c5b60ea5b4489d6b8d3634cff83f43d9b7dfa607e47a7",
@@ -26,8 +26,8 @@
     "social.ts": "9393d9b9e1ef07560af467ba236c1b22bc834c5182f38dfe4fbb78cb66289a2b",
     "source-serif-4-latin-wght-normal.woff2": "c1df4596be5029233ed2afbb8b2f6ea20784b3fb1aa5d6b5c6519ccd85eb3dfb",
     "tokens.css": "db9f151b2d5cde5c6b5df6391abe3734b185d3bfcd67db270ee7ad17a23dde84",
-    "transcript-cues.json": "cfa62ee3d8c60625ac659814760b3167c0facdb58ed66611191d1266b2e2effe",
+    "transcript-cues.json": "c54009e0a89ee3ca30a8fd590c1681a415036e0b7f597ce5d980fd8fe4685968",
     "transcript-replay.module.css": "1cc5b43b8265f8f40dc628b52580c3b04303f1e9a17f38a4ac4552e54e781832",
-    "transcript-replay.tsx": "001989f076cffb74811656b9492e7f2326dac89e8310c9fd15ae90b27b38deec"
+    "transcript-replay.tsx": "ff651c973a4f5c6250c6b8acb48ad34446d59531e32aa8600804f0df15907ea9"
   }
 }
