@@ -6,7 +6,9 @@ import {
   SiteFooter,
   SiteHeader,
 } from "@/design/site-chrome";
+import { SiteAnalytics } from "@/design/site-analytics";
 import { LEGAL_LINKS } from "@/design/sites";
+import { IDENTIFIER_ROUTES } from "@/lib/analytics";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
 import { SITE_TITLE } from "@/lib/page-title";
 import { signOutToSignIn } from "./signout/actions";
@@ -71,6 +73,7 @@ export default async function RootLayout({
               : { href: "/signin", label: "Sign in" }
           }
         />
+        <SiteAnalytics identifierRoutes={IDENTIFIER_ROUTES} />
       </body>
     </html>
   );

@@ -1,11 +1,11 @@
 {
   "supplier": {
     "repository": "speechrelay-www",
-    "revision": "58f17451fd2739717cddc4bf6f99ab0c0a439810"
+    "revision": "19579dd174955c4795869f9047c36b776c58d7e2"
   },
   "revision": "2026-09-14.1",
   "files": {
-    "DESIGN_PRINCIPLES.md": "2fa6cc8b824f6464f8fc544432b90e776c90cc3ecbd760c0423b479031780d71",
+    "DESIGN_PRINCIPLES.md": "7269785cd8a0f3428eb151a4982a9a914d55b2efd4176f951403875c908551c5",
     "OFL-ibm-plex-mono.txt": "23b0a9d0c6d3f140a0b77e483c5cfa6bba574325ef5cb189ed9f2fec4884533f",
     "OFL-ibm-plex-sans.txt": "d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd",
     "OFL-source-serif-4.txt": "18aabf190848725e2576eefb5c29ba06aac1029d02132252a7f312eac2e50cf3",
@@ -17,6 +17,7 @@
     "ibm-plex-sans-latin-wght-normal.woff2": "e2291e842cf5af167122a22881a740c7f2dda7716f1e8cd76680264f4a859470",
     "icon.svg": "46d3621026297e6e8327d6cd539969d1c786e73bff5f45cf0940178ec2a0137b",
     "opengraph-image.png": "b9449de7dd0beea347da0df9ce894c9eb8f4598229488d7d8507bcf8b16e177b",
+    "site-analytics.tsx": "d4d5bf4a2206886040e379d1069b03c44614b182f83967de25bccc7607c75fcf",
     "site-chrome.module.css": "386063c01411218a8d7c00dbca3397888d83b63a4a85193c09b5bc2b6cb37398",
     "site-chrome.tsx": "729d02f85b792203d946fb52de55176140a0931e9980f6c1bd25af4436d42043",
     "site-menu.tsx": "479c9a6970e53e08face2d5c52ca5058f2d095af0847bbd855aeb15d4a3a0bfe",

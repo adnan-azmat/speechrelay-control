@@ -226,6 +226,16 @@ waitlist, rate-limit and stored-session tables are in `src/db/schema.ts`.
 - Every tenant-scoped query must filter by organisation (and project, where
   applicable) — do not trust a client-supplied id alone. Cross-org access and
   IDOR on project/key ids are the first things a reviewer should try.
+- **No third-party scripts, trackers or off-origin calls, and no analytics
+  but one:** cookieless page-view counting from Vercel Web Analytics on this
+  origin (owner, 2026-10-04, #313). The vendored
+  `src/design/site-analytics.tsx` loads `/_vercel/insights/script.js`, sends
+  page views only, drops query strings and fragments, and shortens every
+  route in `src/lib/analytics.ts`, as the published privacy policy promises.
+  A new page route with an identifier in its path goes in that list;
+  `tests/analytics.test.ts` fails until it does, and also fails if another
+  module adds a script or an analytics package is imported. Never add a
+  custom event or identify call.
 
 ## Repo layout
 

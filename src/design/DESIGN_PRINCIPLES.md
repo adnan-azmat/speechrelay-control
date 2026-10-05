@@ -127,11 +127,15 @@ margin) to `#76766d`. Nothing else about the direction changed.
 These constrain every choice below. Breaking one is a defect, not a trade-off.
 
 - **The front ends make no third-party network call of any kind.** No
-  analytics, no trackers, no third-party scripts, no remote images, no embedded
-  services, no font CDN. On `speechrelay-www` this is partly enforced by
-  `tests/content-policy.test.tsx`, which asserts that the rendered home page
-  embeds no script, image or stylesheet and that every absolute link points at
-  a `speechrelay.online` origin.
+  trackers, no third-party scripts, no remote images, no embedded services, no
+  font CDN, and no analytics except one: cookieless page-view counts from
+  Vercel Web Analytics, loaded by `site-analytics.tsx` from the site's own
+  origin (`/_vercel/insights/*`), with query strings dropped and identifier
+  paths shortened (owner, 2026-10-04, #313). On `speechrelay-www` this is
+  partly enforced by `tests/content-policy.test.tsx`, which asserts that the
+  rendered home page embeds no script, image or stylesheet, that every
+  absolute link points at a `speechrelay.online` origin, and that no other
+  module adds a script or an analytics package.
 - **Fonts are served from our own origin or from the system.** A typeface under
   an open licence — for example the SIL Open Font License — may be used if its
   files are committed to the repository and served same-origin. Google Fonts,
