@@ -44,10 +44,12 @@ export function compactDateTime(value: string | Date): string {
  * A timestamp in the reader's own zone, with the zone named. Only safe on the
  * client, where the zone is the reader's rather than the server's.
  */
-export function localDateTime(value: string | Date): string {
+export function localDateTime(
+  value: string | Date,
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): string {
   const date = typeof value === "string" ? new Date(value) : value;
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const label = new Intl.DateTimeFormat(undefined, {
+  const format = new Intl.DateTimeFormat(undefined, {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -55,6 +57,12 @@ export function localDateTime(value: string | Date): string {
     minute: "2-digit",
     second: "2-digit",
     timeZoneName: "short",
-  }).format(date);
-  return `${label} (${timeZone})`;
+    timeZone,
+  });
+  const label = format.format(date);
+  // "GMT+8 (Asia/Singapore)" names the zone; "UTC (UTC)" only repeats it.
+  const short = format
+    .formatToParts(date)
+    .find((part) => part.type === "timeZoneName")?.value;
+  return short === timeZone ? label : `${label} (${timeZone})`;
 }

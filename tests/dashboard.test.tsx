@@ -4,6 +4,7 @@ import { KeyInventory, type DashboardKey } from "@/app/dashboard/key-inventory";
 import { RetentionPanel } from "@/app/dashboard/retention-panel";
 import { UsageTable, summarizeQuota } from "@/app/dashboard/usage-table";
 import type { UsageKey } from "@/lib/dashboard/usage";
+import { localDateTime } from "@/lib/dashboard/presentation";
 
 describe("dashboard key inventory", () => {
   it("renders key metadata and never sensitive key material or external assets", () => {
@@ -45,6 +46,37 @@ describe("dashboard key inventory", () => {
 
 describe("dashboard usage and quota", () => {
   const now = new Date("2026-08-29T12:00:00.000Z");
+
+  it("leaves the as-of time to the reader's zone, named once (#324)", () => {
+    const markup = renderToStaticMarkup(
+      <UsageTable
+        projects={[]}
+        keys={[
+          {
+            key_id: "k",
+            label: "K",
+            project_id: null,
+            revoked_at: null,
+            quota_audio_seconds: null,
+            consumed_audio_seconds: 1,
+            expires_at: null,
+            scopes: "",
+          },
+        ]}
+        now={now}
+      />,
+    );
+    // The server cannot know the reader's zone, so it renders only the instant
+    // and LocalTime labels it after mount; "UTC" here would be Vercel's zone.
+    expect(markup).toContain(
+      `As of <time dateTime="${now.toISOString()}">${now.toISOString()}</time>.`,
+    );
+    expect(localDateTime(now, "UTC")).not.toContain("(UTC)");
+    expect(localDateTime(now, "UTC")).toMatch(/UTC$/);
+    expect(localDateTime(now, "Asia/Singapore")).toMatch(
+      /8:00:00\sPM GMT\+8 \(Asia\/Singapore\)$/,
+    );
+  });
 
   it("renders unlimited quota without a percentage, and labels empty scopes unrestricted", () => {
     const keys: UsageKey[] = [

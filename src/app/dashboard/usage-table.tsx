@@ -1,5 +1,6 @@
 import type { UsageKey, UsageProject } from "@/lib/dashboard/usage";
 import styles from "./dashboard.module.css";
+import { LocalTime } from "./local-time";
 import { ScrollRegion } from "./scroll-region";
 
 type UsageState = "ready" | "empty" | "failed";
@@ -126,19 +127,6 @@ function keyStatus(key: UsageKey, now: Date) {
   return "Active";
 }
 
-function localDateTime(value: Date) {
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const label = new Intl.DateTimeFormat(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  }).format(value);
-  return { label: `${label} (${timeZone})`, timeZone };
-}
-
 export function UsageTable({
   projects,
   keys,
@@ -152,7 +140,6 @@ export function UsageTable({
   now?: Date;
   state?: UsageState;
 }) {
-  const asOf = localDateTime(now);
   // A group with no keys is not rendered. The Unattributed group used to be
   // shown unconditionally, so an organization with every key in a project saw
   // "0 of 0 seconds consumed (0% used)" for a group that held nothing — the
@@ -180,7 +167,7 @@ export function UsageTable({
         <>
           <p>
             Period: since each key was issued. As of{" "}
-            <time dateTime={now.toISOString()}>{asOf.label}</time>.
+            <LocalTime value={now.toISOString()} />.
           </p>
           <p>
             Quota is soft: checked when a session starts and recorded when it
