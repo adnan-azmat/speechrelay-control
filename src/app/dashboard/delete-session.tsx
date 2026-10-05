@@ -12,9 +12,9 @@ import {
 type Phase = "idle" | "confirming" | "deleting";
 
 const FAILURE: Partial<Record<DeleteOutcome, string>> = {
-  rejected: "The session could not be deleted. It is still stored.",
+  rejected: "The recording could not be deleted. It is still stored.",
   uncertain:
-    "Could not confirm the deletion. Check session history to see whether the session is still there before trying again.",
+    "Could not confirm the deletion. Check Recordings to see whether the recording is still there before trying again.",
 };
 
 /**
@@ -76,7 +76,7 @@ export function DeleteSession({
             setPhase("confirming");
           }}
         >
-          Delete session
+          Delete recording
         </button>
       ) : (
         <div
@@ -91,7 +91,7 @@ export function DeleteSession({
           }}
         >
           <p id={promptId}>
-            Delete this session&apos;s audio and transcript? This cannot be
+            Delete this recording&apos;s audio and transcript? This cannot be
             undone.
           </p>
           <button
@@ -119,7 +119,7 @@ export function DeleteSession({
       )}
       {failure === "authentication-required" ? (
         <p role="alert">
-          Your sign-in has expired, so the session was not deleted.{" "}
+          Your sign-in has expired, so the recording was not deleted.{" "}
           <a href={sessionsSignIn}>Sign in again</a>
         </p>
       ) : failure && FAILURE[failure] ? (

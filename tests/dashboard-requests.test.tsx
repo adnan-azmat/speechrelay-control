@@ -436,7 +436,7 @@ describe("history panel", () => {
       "Open transcript",
       "Download transcript",
       "Download audio",
-      "Delete session",
+      "Delete recording",
     ])
       expect(html).toContain(action);
     // The transcript is read on the session's page, not as raw lines here.

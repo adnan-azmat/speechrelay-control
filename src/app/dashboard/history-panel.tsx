@@ -189,8 +189,8 @@ export function HistoryPanel({
     deleted.current.add(sessionId);
     setNotice(
       outcome === "deleted"
-        ? "Session deleted."
-        : "That session had already been deleted.",
+        ? "Recording deleted."
+        : "That recording had already been deleted.",
     );
     setSessions(
       (current) =>

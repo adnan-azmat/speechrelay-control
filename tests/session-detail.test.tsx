@@ -87,7 +87,7 @@ describe("session detail page", () => {
     );
     expect(markup).not.toContain("speaker_0");
     // Deletion is offered on the page, behind a confirmation.
-    expect(markup).toContain("Delete session");
+    expect(markup).toContain("Delete recording");
     expect(markup).not.toContain("Delete permanently");
   });
 
