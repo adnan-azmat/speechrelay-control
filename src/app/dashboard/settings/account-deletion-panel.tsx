@@ -115,7 +115,7 @@ export function AccountDeletionPanel() {
         If you own an organization with other members, deletion is refused so
         their content is not stranded.
       </p>
-      <p>Choose Delete account, then Type DELETE to confirm.</p>
+      <p>Choose Delete account, then type DELETE to confirm.</p>
       <p role="status" aria-live="polite">
         {notice}
       </p>

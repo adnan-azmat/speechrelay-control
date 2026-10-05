@@ -645,7 +645,10 @@ describe("account deletion (#183)", () => {
     expect(html).toContain("sessions, transcripts, audio and keys");
     expect(html).toContain("pseudonymous usage record");
     expect(html).toContain("other members");
-    expect(html).toContain("Type DELETE to confirm");
+    // One sentence, so "type" is lower case mid-sentence (#326).
+    expect(html).toContain(
+      "Choose Delete account, then type DELETE to confirm.",
+    );
     expect(html).not.toContain('name="confirmation"');
   });
 });
