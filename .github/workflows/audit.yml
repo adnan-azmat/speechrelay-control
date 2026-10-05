@@ -27,5 +27,10 @@ jobs:
       # pnpm audit reads the lockfile, so no install is needed.
       - name: Report every advisory (moderate and low do not fail the job)
         run: pnpm audit || true
+      # package.json ignores one advisory, GHSA-vfj7-8cjw-p6xm (`braces`
+      # <=3.0.3), because it has no fixed version and reaches us only through
+      # lint tooling (eslint-config-next > fast-glob > micromatch), never a
+      # bundle (owner, DECISIONS 2026-10-05, #333). Remove it from
+      # `pnpm.auditConfig.ignoreGhsas` once `braces` ships a fix.
       - name: Fail on a high or critical advisory
         run: pnpm audit --audit-level=high
