@@ -344,7 +344,7 @@ describe("bounded settings requests (#206)", () => {
 describe("history panel", () => {
   it("starts in an announced loading state rather than an empty history", () => {
     const html = renderToStaticMarkup(<HistoryPanel />);
-    expect(html).toContain("Loading session history");
+    expect(html).toContain("Loading recordings");
     expect(html).not.toContain("No recordings saved yet");
     expect(html).toContain('href="/dashboard/settings"');
   });
@@ -352,11 +352,11 @@ describe("history panel", () => {
   it("distinguishes storage that is not live from a confirmed empty store", () => {
     const notLive = renderToStaticMarkup(<HistoryPanel />);
     expect(notLive).toContain(
-      "Session history isn&#x27;t available yet. Playground sessions are not saved today.",
+      "Recordings aren&#x27;t available yet. Playground sessions are not kept today.",
     );
 
     const live = renderToStaticMarkup(<HistoryPanel storageLive />);
-    expect(live).not.toContain("Playground sessions are not saved today");
+    expect(live).not.toContain("Playground sessions are not kept today");
   });
 
   const row = {
@@ -387,7 +387,7 @@ describe("history panel", () => {
   it("renders the server-provided first page without a hydration load", () => {
     const html = render([row], "complete", { status: "complete", inserted: 0 });
     expect(html).toContain("12 seconds");
-    expect(html).not.toContain("Loading session history");
+    expect(html).not.toContain("Loading recordings");
     expect(html).not.toContain("No recordings saved yet");
   });
 
@@ -454,14 +454,14 @@ describe("history panel", () => {
     // #311: a confirmed empty list invites a first recording, and says when
     // one would not appear rather than claiming history is on.
     expect(empty).toContain('href="https://play.speechrelay.online"');
-    expect(empty).toContain("unless playground history is set to Off");
+    expect(empty).toContain("unless playground recordings are set to Off");
     // A producer that sends only the legacy field stops at a cap and still
     // says "complete", so it cannot confirm emptiness.
     const legacy = render([], "complete", null);
     expect(legacy).not.toContain("No recordings saved yet");
     expect(legacy).not.toContain("Open the playground");
     expect(legacy).toContain(
-      "Session history is still being checked. Check again to look for more sessions.",
+      "Recordings are still being checked. Check again to look for more.",
     );
   });
 
@@ -475,7 +475,7 @@ describe("history panel", () => {
       }) as const;
     const withRows = render([row], "failed", partial("busy"));
     expect(withRows).toContain(
-      "Showing sessions found so far. Check again to look for more.",
+      "Showing recordings found so far. Check again to look for more.",
     );
     expect(withRows.indexOf("found so far")).toBeLessThan(
       withRows.indexOf("Check again</button>"),
@@ -484,10 +484,10 @@ describe("history panel", () => {
       withRows.indexOf("12 seconds"),
     );
     expect(render([], "failed", partial("retry"))).toContain(
-      "Some sessions could not be checked. Try again later.",
+      "Some recordings could not be checked. Try again later.",
     );
     const failed = render([row], "failed", { status: "failed", inserted: 1 });
-    expect(failed).toContain("Stored sessions could not be checked just now");
+    expect(failed).toContain("Stored recordings could not be checked just now");
     expect(failed).toContain("12 seconds");
     expect(failed).toContain("Check again</button>");
   });
@@ -504,7 +504,7 @@ describe("history panel", () => {
         }}
       />,
     );
-    expect(html).toContain("Playground sessions are not saved today");
+    expect(html).toContain("Playground sessions are not kept today");
     expect(html).not.toContain("Check again");
     expect(html).not.toContain("No recordings saved yet");
   });
@@ -635,14 +635,14 @@ describe("playground history erasure (#171)", () => {
     const html = renderToStaticMarkup(<ErasurePanel storageLive={true} />);
     expect(html).toContain("transcripts and audio");
     expect(html).toContain("API keys belong to your organization");
-    expect(html).not.toContain("Yes, erase playground history");
+    expect(html).not.toContain("Yes, erase playground recordings");
   });
 });
 
 describe("account deletion (#183)", () => {
   it("explains the deletion boundary and requires a deliberate confirmation", () => {
     const html = renderToStaticMarkup(<AccountDeletionPanel />);
-    expect(html).toContain("sessions, transcripts, audio and keys");
+    expect(html).toContain("recordings (transcripts and audio) and keys");
     expect(html).toContain("pseudonymous usage record");
     expect(html).toContain("other members");
     // One sentence, so "type" is lower case mid-sentence (#326).

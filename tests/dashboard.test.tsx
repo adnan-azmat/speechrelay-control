@@ -402,7 +402,7 @@ describe("dashboard retention panel", () => {
       <RetentionPanel storageLive={true} projects={[]} />,
     );
     expect(html).toContain(
-      "Lowering this applies to sessions already stored and raising it does not.",
+      "Lowering this applies to recordings already kept; raising it does not.",
     );
     expect(html).not.toMatch(/https?:\/\//);
   });
@@ -420,7 +420,7 @@ describe("dashboard retention panel", () => {
     );
     expect(html).toContain("30 days");
     expect(html).toContain("7 days");
-    expect(html).not.toContain("Loading retention settings");
+    expect(html).not.toContain("Loading settings");
   });
 });
 
@@ -457,11 +457,13 @@ describe("settings storage availability (#207)", () => {
       // #328: one playground row and one API project row, each named for
       // what it controls.
       expect(html).toContain("<label>Playground recordings <select");
-      expect(html).toContain(
-        storageLive
-          ? "API project: Default"
-          : "API retention preference: Default",
-      );
+      expect(html).toContain("<label>API project: Default <select");
+      // #329: one word for what is kept and one name for the setting.
+      const text = html
+        .replace(/<script[\s\S]*?<\/script>/g, "")
+        .replace(/<[^>]+>/g, " ");
+      expect(text).toContain("How long recordings are kept");
+      expect(text).not.toMatch(/histor|retention/i);
       expect(html.match(/<select/g)).toHaveLength(2);
       for (const choice of ["Off", "7 days", "30 days", "90 days"])
         expect(html.split(`>${choice}</option>`)).toHaveLength(3);
@@ -470,18 +472,18 @@ describe("settings storage availability (#207)", () => {
       );
       expect(html).toContain('<option value="0" selected="">Off</option>');
       expect(html).toContain(
-        "Lowering this applies to sessions already stored and raising it does not.",
+        "Lowering this applies to recordings already kept; raising it does not.",
       );
-      expect(html).toContain(">Erase playground history</button>");
+      expect(html).toContain(">Erase playground recordings</button>");
       expect(html).toContain(">Delete account</button>");
       expect(html).toContain(">Sign out</button>");
       expect(html.indexOf('id="account-heading"')).toBeLessThan(
         html.indexOf('id="organizations-heading"'),
       );
       for (const copy of [
-        "Session storage is not available yet. Changing this preference does not start storing recordings.",
-        "Choose how long to keep sessions when storage becomes available.",
-        "Existing saved data can still be erased",
+        "Recordings are not available yet. Changing this preference does not start keeping them.",
+        "Choose how long to keep recordings once they are available.",
+        "Existing recordings can still be erased",
         "Physical deletion may remain pending.",
       ]) {
         expect(html.includes(copy)).toBe(!storageLive);

@@ -86,7 +86,7 @@ export function DownloadLink({
               <a href={signIn}>Sign in again</a> to come back here.
             </>
           ) : failure === "gone" ? (
-            "This recording is no longer available. It may have been deleted or passed its retention period."
+            "This recording is no longer available. It may have been deleted, or the time it was kept for has ended."
           ) : (
             "The download could not be prepared. Nothing was downloaded; try again."
           )}

@@ -60,7 +60,7 @@ export function SignInView({
         </h1>
         <p className={styles.lead}>
           One account for the free playground and for your dashboard, where you
-          find your sessions and settings.
+          find your recordings and settings.
         </p>
         {message ? (
           <p

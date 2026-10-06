@@ -33,18 +33,18 @@ function syncNotice(
     return { text: null, confirmedEmpty: !hasRows };
   if (progress?.status === "partial" && progress.reason === "retry")
     return {
-      text: "Some sessions could not be checked. Try again later.",
+      text: "Some recordings could not be checked. Try again later.",
       confirmedEmpty: false,
     };
   if (progress?.status === "partial" || (!progress && sync === "complete"))
     return {
       text: hasRows
-        ? "Showing sessions found so far. Check again to look for more."
-        : "Session history is still being checked. Check again to look for more sessions.",
+        ? "Showing recordings found so far. Check again to look for more."
+        : "Recordings are still being checked. Check again to look for more.",
       confirmedEmpty: false,
     };
   return {
-    text: "Stored sessions could not be checked just now, so recent sessions may be missing from this list.",
+    text: "Stored recordings could not be checked just now, so recent ones may be missing from this list.",
     confirmedEmpty: false,
   };
 }
@@ -64,8 +64,8 @@ function storedLabel(session: HistorySession): string | null {
 
 function loadFailedText(listShown: boolean): string {
   return listShown
-    ? "Could not refresh session history. Showing the last loaded list."
-    : "Unable to load session history.";
+    ? "Could not refresh recordings. Showing the last loaded list."
+    : "Unable to load recordings.";
 }
 
 export function HistoryPanel({
@@ -134,7 +134,7 @@ export function HistoryPanel({
   // check, and a partial result asks the person to check again.
   async function checkAgain() {
     setChecking(true);
-    setNotice("Checking for sessions…");
+    setNotice("Checking for recordings…");
     const result = await run("history", () => loadHistory());
     // Undefined means a check is already running; that one finishes the state.
     if (result === undefined || !mounted.current) return;
@@ -145,7 +145,7 @@ export function HistoryPanel({
     // expired sign-in is left to the alert, which carries the sign-in link.
     setNotice(
       result.ok
-        ? "Session history checked."
+        ? "Recordings checked."
         : result.authenticationRequired
           ? ""
           : loadFailedText(!!sessions),
@@ -236,11 +236,11 @@ export function HistoryPanel({
         All recordings
       </h2>
       <p role="status" aria-live="polite">
-        {loading ? "Loading session history…" : notice}
+        {loading ? "Loading recordings…" : notice}
       </p>
       {authenticationRequired ? (
         <p role="alert">
-          Your sign-in has expired. Sign in again to check session history.{" "}
+          Your sign-in has expired. Sign in again to check your recordings.{" "}
           <a href={sessionsSignIn}>Sign in to continue</a>
         </p>
       ) : loadFailed && notice !== failedText ? (
@@ -249,8 +249,8 @@ export function HistoryPanel({
       {storageUnavailable ? (
         <>
           <p>
-            Session history isn&apos;t available yet. Playground sessions are
-            not saved today.
+            Recordings aren&apos;t available yet. Playground sessions are not
+            kept today.
           </p>
           <p>
             Download a transcript before you leave the playground — it is the
@@ -267,7 +267,7 @@ export function HistoryPanel({
           <p>No recordings saved yet.</p>
           <p>
             A playground session appears here a few minutes after it ends,
-            unless playground history is set to Off in{" "}
+            unless playground recordings are set to Off in{" "}
             <Link href="/dashboard/settings">Settings</Link>.
           </p>
           <p>
@@ -405,11 +405,11 @@ export function HistoryPanel({
             if (!loadingMore && !checking) void loadMore();
           }}
         >
-          {loadingMore ? "Loading older sessions…" : "Load older sessions"}
+          {loadingMore ? "Loading older recordings…" : "Load older recordings"}
         </button>
       ) : null}
       <p>
-        To erase all playground history at once, go to{" "}
+        To erase all playground recordings at once, go to{" "}
         <Link href="/dashboard/settings">Settings</Link>.
       </p>
     </section>

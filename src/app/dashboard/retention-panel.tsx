@@ -52,7 +52,7 @@ export function RetentionPanel({
         if (result.kind === "success") setSettings(result.value);
         else {
           setError(
-            "Unable to load retention settings. Check current settings to try again.",
+            "Unable to load how long recordings are kept. Check current settings to try again.",
           );
           setUnknown(true);
           setAuthentication(result.kind === "authentication-required");
@@ -107,7 +107,7 @@ export function RetentionPanel({
       const signal = lifetime.current!.signal;
       setError(null);
       setAuthentication(false);
-      setStatus("Saving retention setting…");
+      setStatus("Saving…");
       setSaving(true);
       setSelected({ key: projectId ?? "playground", value: seconds });
       try {
@@ -135,11 +135,11 @@ export function RetentionPanel({
           setError(
             result.kind === "authentication-required"
               ? "Sign in to check your settings and try again."
-              : "Retention change was rejected. Check your selection and permissions before trying again.",
+              : "The change was rejected. Check your selection and permissions before trying again.",
           );
           return;
         }
-        setStatus("Retention setting saved.");
+        setStatus("Saved.");
         setSettings(
           (current) =>
             current && {
@@ -190,26 +190,21 @@ export function RetentionPanel({
   );
   return (
     <section aria-labelledby="retention-heading">
-      <h2 id="retention-heading">
-        {storageLive ? "Retention" : "Retention preference"}
-      </h2>
+      <h2 id="retention-heading">How long recordings are kept</h2>
       {!storageLive ? (
         <>
           <p>
-            Session storage is not available yet. Changing this preference does
-            not start storing recordings.
+            Recordings are not available yet. Changing this preference does not
+            start keeping them.
           </p>
-          <p>
-            Choose how long to keep sessions when storage becomes available.
-          </p>
+          <p>Choose how long to keep recordings once they are available.</p>
         </>
       ) : null}
       <p>
-        Lowering this applies to sessions already stored and raising it does
-        not.
+        Lowering this applies to recordings already kept; raising it does not.
       </p>
       <p role="status" aria-live="polite">
-        {settings ? status : error ? "" : "Loading retention settings…"}
+        {settings ? status : error ? "" : "Loading settings…"}
       </p>
       {unknown && settings ? <p>Displayed settings are unconfirmed.</p> : null}
       {error ? <p role="alert">{error}</p> : null}
@@ -243,9 +238,7 @@ export function RetentionPanel({
             const value = projectSettings.get(project.id);
             return value === undefined ? null : (
               <label key={project.id}>
-                {storageLive
-                  ? `API project: ${project.name}`
-                  : `API retention preference: ${project.name}`}{" "}
+                API project: {project.name}{" "}
                 {options(project.id, value, (seconds) =>
                   save("api", seconds, project.id),
                 )}

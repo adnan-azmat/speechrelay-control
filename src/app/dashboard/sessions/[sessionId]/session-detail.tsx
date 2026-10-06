@@ -260,7 +260,7 @@ export function SessionDetail({ session }: { session: SessionDetailView }) {
               <dd>
                 <LocalTime value={session.ended_at} />
               </dd>
-              <dt>Retention</dt>
+              <dt>Kept for</dt>
               <dd>{retentionLabel(session.retention_seconds)} after it ran</dd>
             </dl>
           </section>

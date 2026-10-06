@@ -97,7 +97,8 @@ export function AccountDeletionPanel() {
       </p>
       <ul>
         <li>
-          Deleted: sessions, transcripts, audio and keys issued to this account.
+          Deleted: recordings (transcripts and audio) and keys issued to this
+          account.
         </li>
         <li>
           Deleted: organizations you alone own, including their project content.

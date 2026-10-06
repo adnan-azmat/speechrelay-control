@@ -185,15 +185,15 @@ describe("settings recovery events (#206)", () => {
       });
       vi.stubGlobal("fetch", fetchImpl);
       const view = mount(() => ErasurePanel({ storageLive: false }));
-      view.button("Erase playground history").props.onClick!();
+      view.button("Erase playground recordings").props.onClick!();
       view.render();
-      const confirm = view.button("Yes, erase playground history").props
+      const confirm = view.button("Yes, erase playground recordings").props
         .onClick!;
       confirm();
       confirm();
       await view.settle();
       expect(fetchImpl).toHaveBeenCalledTimes(2);
-      expect(view.text()).not.toContain("Playground history erased.");
+      expect(view.text()).not.toContain("Playground recordings erased.");
       expect(view.text()).not.toContain("Nothing was changed");
       expect(view.text()).toContain(
         status === "pending"
@@ -202,9 +202,9 @@ describe("settings recovery events (#206)", () => {
             ? "No erasure is currently pending."
             : "We could not confirm whether this request completed.",
       );
-      view.button("Erase playground history").props.onClick!();
+      view.button("Erase playground recordings").props.onClick!();
       view.render();
-      expect(view.button("Yes, erase playground history")).toBeDefined();
+      expect(view.button("Yes, erase playground recordings")).toBeDefined();
       expect(fetchImpl).toHaveBeenCalledTimes(2);
       view.button("Cancel").props.onClick!();
       view.render();
@@ -244,9 +244,9 @@ describe("settings recovery events (#206)", () => {
       const fetchImpl = vi.fn(async () => new Promise<Response>(() => {}));
       vi.stubGlobal("fetch", fetchImpl);
       const view = mount(() => ErasurePanel({ storageLive: false }));
-      view.button("Erase playground history").props.onClick!();
+      view.button("Erase playground recordings").props.onClick!();
       view.render();
-      view.button("Yes, erase playground history").props.onClick!();
+      view.button("Yes, erase playground recordings").props.onClick!();
       await vi.advanceTimersByTimeAsync(10_000);
       view.render();
       expect(view.button("Checking…").props.disabled).toBe(true);
@@ -256,7 +256,7 @@ describe("settings recovery events (#206)", () => {
       expect(view.button("Check current state").props["aria-disabled"]).toBe(
         false,
       );
-      expect(view.button("Erase playground history").props.disabled).toBe(
+      expect(view.button("Erase playground recordings").props.disabled).toBe(
         false,
       );
       expect(view.text()).toContain(
@@ -307,9 +307,9 @@ describe("settings recovery events (#206)", () => {
     });
     vi.stubGlobal("fetch", fetchImpl);
     const view = mount(() => ErasurePanel({ storageLive: false }));
-    view.button("Erase playground history").props.onClick!();
+    view.button("Erase playground recordings").props.onClick!();
     view.render();
-    view.button("Yes, erase playground history").props.onClick!();
+    view.button("Yes, erase playground recordings").props.onClick!();
     hooks.cleanups.splice(0).forEach((cleanup) => cleanup());
     const before = [...hooks.slots];
     reject(new TypeError("Response lost"));
@@ -325,9 +325,9 @@ describe("settings recovery events (#206)", () => {
       vi.fn(async () => Response.json({}, { status: 401 })),
     );
     const view = mount(() => ErasurePanel({ storageLive: false }));
-    view.button("Erase playground history").props.onClick!();
+    view.button("Erase playground recordings").props.onClick!();
     view.render();
-    view.button("Yes, erase playground history").props.onClick!();
+    view.button("Yes, erase playground recordings").props.onClick!();
     await view.settle();
     expect(view.all("a")[0]!.props.href).toBe(
       "/signin?callbackUrl=%2Fdashboard%2Fsettings",
@@ -344,7 +344,9 @@ describe.each([false, true])(
       vi.stubGlobal("fetch", fetchImpl);
       const view = mount(() => RetentionPanel({ storageLive, projects: [] }));
       await view.settle();
-      expect(view.text()).toContain("Unable to load retention settings");
+      expect(view.text()).toContain(
+        "Unable to load how long recordings are kept",
+      );
       fetchImpl.mockResolvedValue(Response.json(settings));
       view.button("Check current settings").props.onClick!();
       await view.settle();
@@ -373,7 +375,7 @@ describe.each([false, true])(
       );
       view.all("select")[1]!.props.onChange!({ target: { value: "604800" } });
       view.render();
-      expect(view.text()).toContain("Saving retention setting");
+      expect(view.text()).toContain("Saving…");
       expect(view.all("select")[1]!.props["aria-disabled"]).toBe(true);
       expect(fetchImpl).toHaveBeenCalledWith(
         "/api/settings/retention",
@@ -388,7 +390,7 @@ describe.each([false, true])(
       );
       finish(Response.json({ retention_seconds: 604800 }));
       await view.settle();
-      expect(view.text()).toContain("Retention setting saved.");
+      expect(view.text()).toContain("Saved.");
       expect(view.all("select")[1]!.props.value).toBe(604800);
       expect(view.all("select")[1]!.props["aria-disabled"]).toBe(false);
     });
@@ -401,9 +403,9 @@ describe.each([false, true])(
         );
         vi.stubGlobal("fetch", fetchImpl);
         const view = mount(() => ErasurePanel({ storageLive }));
-        view.button("Erase playground history").props.onClick!();
+        view.button("Erase playground recordings").props.onClick!();
         view.render();
-        view.button("Yes, erase playground history").props.onClick!();
+        view.button("Yes, erase playground recordings").props.onClick!();
         await view.settle();
         expect(fetchImpl).toHaveBeenCalledWith(
           "/api/account/content-erasure",
@@ -414,8 +416,8 @@ describe.each([false, true])(
             ? "Stored files are still being deleted"
             : "Erasure was rejected.",
         );
-        expect(view.text()).not.toContain("Playground history erased.");
-        expect(view.button("Erase playground history").props.disabled).toBe(
+        expect(view.text()).not.toContain("Playground recordings erased.");
+        expect(view.button("Erase playground recordings").props.disabled).toBe(
           false,
         );
       },

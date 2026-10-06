@@ -75,7 +75,7 @@ export function ErasurePanel({ storageLive }: { storageLive: boolean }) {
           await check(signal);
           return;
         }
-        setNotice("Erasing playground history…");
+        setNotice("Erasing playground recordings…");
         const result = await erasePlaygroundHistory(fetch, signal);
         if (signal.aborted) return;
         if (result.kind === "uncertain") {
@@ -88,7 +88,7 @@ export function ErasurePanel({ storageLive }: { storageLive: boolean }) {
           setAuthentication(result.kind === "authentication-required");
           setFailure(
             result.kind === "authentication-required"
-              ? "Sign in to check your history and try again."
+              ? "Sign in to check your recordings and try again."
               : "Erasure was rejected. Check your permissions before trying again.",
           );
           return;
@@ -96,8 +96,8 @@ export function ErasurePanel({ storageLive }: { storageLive: boolean }) {
 
         setNotice(
           result.value === "complete"
-            ? "Playground history erased."
-            : "Playground history is hidden. Stored files are still being deleted; this finishes once no late upload can arrive, up to a day after your last playground key expires.",
+            ? "Playground recordings erased."
+            : "Playground recordings are hidden. Stored files are still being deleted; this finishes once no late upload can arrive, up to a day after your last playground key expires.",
         );
       } finally {
         if (!signal.aborted) {
@@ -112,16 +112,16 @@ export function ErasurePanel({ storageLive }: { storageLive: boolean }) {
 
   return (
     <section aria-labelledby="erasure-heading">
-      <h2 id="erasure-heading">Erase playground history</h2>
+      <h2 id="erasure-heading">Erase playground recordings</h2>
       <p>
-        Removes every playground session stored for your account: transcripts
-        and audio. Sessions recorded with API keys belong to your
+        Removes every playground recording kept for your account: transcripts
+        and audio. Recordings made with API keys belong to your
         organization&apos;s projects and are not affected.
       </p>
       {!storageLive ? (
         <p>
-          Existing saved data can still be erased while session storage is
-          unavailable. Physical deletion may remain pending.
+          Existing recordings can still be erased while storage is unavailable.
+          Physical deletion may remain pending.
         </p>
       ) : null}
       <p role="status" aria-live="polite">
@@ -150,7 +150,7 @@ export function ErasurePanel({ storageLive }: { storageLive: boolean }) {
         {confirming ? (
           <div
             role="group"
-            aria-label="Confirm erasing playground history"
+            aria-label="Confirm erasing playground recordings"
             onKeyDown={(event) => {
               if (event.key === "Escape" && !pending) cancel();
             }}
@@ -166,7 +166,7 @@ export function ErasurePanel({ storageLive }: { storageLive: boolean }) {
                 ? "Checking…"
                 : pending
                   ? "Erasing…"
-                  : "Yes, erase playground history"}
+                  : "Yes, erase playground recordings"}
             </button>{" "}
             <button type="button" disabled={pending} onClick={cancel}>
               Cancel
@@ -183,7 +183,7 @@ export function ErasurePanel({ storageLive }: { storageLive: boolean }) {
               ? "Checking…"
               : pending
                 ? "Erasing…"
-                : "Erase playground history"}
+                : "Erase playground recordings"}
           </button>
         )}
       </div>

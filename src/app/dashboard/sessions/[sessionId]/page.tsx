@@ -25,8 +25,8 @@ export default async function SessionDetailPage({
       <>
         <h1>Recording</h1>
         <p>
-          Session history isn&apos;t available yet. Playground sessions are not
-          saved today.
+          Recordings aren&apos;t available yet. Playground sessions are not kept
+          today.
         </p>
         <p>
           <Link href="/dashboard/sessions">Back to recordings</Link>

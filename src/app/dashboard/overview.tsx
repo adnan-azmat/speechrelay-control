@@ -81,11 +81,11 @@ export function RecordingsSummary({
       <h2 id="recordings-heading">Recordings</h2>
       <p>
         {!storageLive
-          ? "Session history isn't available yet. Playground sessions are not saved today."
+          ? "Recordings aren't available yet. Playground sessions are not kept today."
           : retentionSeconds === null
-            ? "Your playground history setting could not be read just now."
+            ? "How long playground recordings are kept could not be read just now."
             : retentionSeconds === 0
-              ? "Playground history is Off, so new playground sessions are not kept."
+              ? "Playground recordings are Off, so new playground sessions are not kept."
               : `New playground sessions are kept for ${retentionLabel(retentionSeconds)} and appear in Recordings a few minutes after they end.`}
       </p>
       <p className={styles.summaryLinks}>
@@ -94,7 +94,9 @@ export function RecordingsSummary({
             Open recordings
           </Link>
         ) : null}
-        <Link href="/dashboard/settings">Change history in Settings</Link>
+        <Link href="/dashboard/settings">
+          Change how long recordings are kept
+        </Link>
       </p>
     </section>
   );

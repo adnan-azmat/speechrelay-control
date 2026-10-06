@@ -48,7 +48,7 @@ export function DeletableSession({
         <h2 id="session-delete-heading">Delete</h2>
         <p>
           Deleting removes this recording&apos;s audio and transcript from your
-          account without waiting for its retention period to end.
+          account without waiting for the time it is kept for to end.
         </p>
         <DeleteSession sessionId={sessionId} onDeleted={setOutcome} />
       </section>

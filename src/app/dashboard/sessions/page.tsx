@@ -19,7 +19,7 @@ export default async function SessionsPage() {
       <h1>Recordings</h1>
       {/* Not every row has audio: a session may keep only its transcript. */}
       <p className={styles.regionLead}>
-        Playground sessions kept in your account, newest first. Open one to read
+        Recordings of your playground sessions, newest first. Open one to read
         its transcript and play its audio where it was kept.
       </p>
       <div className={styles.region}>

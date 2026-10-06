@@ -164,16 +164,16 @@ describe("history recovery (#291)", () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", () => new Promise(() => {}));
     const view = mount();
-    expect(view.text()).toContain("Loading session history…");
+    expect(view.text()).toContain("Loading recordings…");
     await vi.advanceTimersByTimeAsync(HISTORY_DEADLINE_MS);
     await view.settle();
-    expect(view.text()).not.toContain("Loading session history…");
-    expect(view.text()).toContain("Unable to load session history.");
+    expect(view.text()).not.toContain("Loading recordings…");
+    expect(view.text()).toContain("Unable to load recordings.");
     expect(view.button("Check again")).toBeDefined();
   });
 
   it.each([
-    [503, "Could not refresh session history."],
+    [503, "Could not refresh recordings."],
     [401, "Your sign-in has expired."],
   ])(
     "clears the %i alert once a retried older page loads",
@@ -183,12 +183,12 @@ describe("history recovery (#291)", () => {
       vi.stubGlobal("fetch", fetchImpl);
       const view = mount(page(["a"], "cursor-1"));
 
-      await view.button("Load older sessions")!.props.onClick!();
+      await view.button("Load older recordings")!.props.onClick!();
       await view.settle();
       expect(view.text()).toContain(alert);
       expect(view.rows()).toEqual(["a"]);
 
-      await view.button("Load older sessions")!.props.onClick!();
+      await view.button("Load older recordings")!.props.onClick!();
       await view.settle();
       // The same page was asked for again, and the stale alert is gone.
       expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
@@ -202,8 +202,7 @@ describe("history recovery (#291)", () => {
 });
 
 describe("a failed Check again is said once (#322)", () => {
-  const failure =
-    "Could not refresh session history. Showing the last loaded list.";
+  const failure = "Could not refresh recordings. Showing the last loaded list.";
   const count = (text: string, part: string) => text.split(part).length - 1;
 
   it("states one failure per press in the status, keeps the list, and clears on success", async () => {
@@ -229,7 +228,7 @@ describe("a failed Check again is said once (#322)", () => {
 
     await view.button("Check again")!.props.onClick!();
     await view.settle();
-    expect(view.text()).toContain("Session history checked.");
+    expect(view.text()).toContain("Recordings checked.");
     expect(view.text()).not.toContain(failure);
     expect(view.rows()).toEqual(["a", "b"]);
   });
@@ -258,7 +257,7 @@ describe("a failed Check again is said once (#322)", () => {
     const view = mount(page(["a"], "cursor-1"));
     await view.button("Check again")!.props.onClick!();
     await view.settle();
-    await view.button("Load older sessions")!.props.onClick!();
+    await view.button("Load older recordings")!.props.onClick!();
     await view.settle();
     // The new failure is announced by the alert, not left in the old status.
     expect(view.region("status")).toBe("");
@@ -287,7 +286,7 @@ describe("confirmed deletions stay out of later reads (#292)", () => {
 
       // Both reads leave before the deletion is confirmed.
       const refresh = view.button("Check again")!.props.onClick!();
-      const older = view.button("Load older sessions")!.props.onClick!();
+      const older = view.button("Load older recordings")!.props.onClick!();
       view.deleted("a", outcome);
       await view.settle();
       expect(view.rows()).toEqual(["b"]);
@@ -303,7 +302,7 @@ describe("confirmed deletions stay out of later reads (#292)", () => {
       await older;
       await view.settle();
       expect(view.rows()).toEqual(["b", "c"]);
-      expect(view.text()).toContain("Session history checked.");
+      expect(view.text()).toContain("Recordings checked.");
     },
   );
 });

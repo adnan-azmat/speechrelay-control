@@ -68,7 +68,7 @@ describe("dashboard overview", () => {
       expect(primaryCount(html)).toBe(0);
   });
 
-  it("describes history from the known setting and links to it, never a second form", () => {
+  it("describes recordings from the known setting and links to it, never a second form", () => {
     const render = (storageLive: boolean, retention: 0 | 2592000 | null) =>
       renderToStaticMarkup(
         <RecordingsSummary
@@ -78,14 +78,18 @@ describe("dashboard overview", () => {
       );
     expect(render(true, 2592000)).toContain("kept for 30 days");
     expect(render(true, 2592000)).toContain('href="/dashboard/sessions"');
-    expect(render(true, 0)).toContain("history is Off");
+    expect(render(true, 0)).toContain("recordings are Off");
     expect(render(true, null)).toContain("could not be read");
     const off = render(false, 2592000);
-    expect(off).toContain("not saved today");
+    expect(off).toContain("not kept today");
     expect(off).not.toContain('href="/dashboard/sessions"');
     for (const html of [render(true, 2592000), off]) {
       expect(html).toContain('href="/dashboard/settings"');
       expect(html).not.toContain("<form");
+      expect(html).toContain(">Change how long recordings are kept</a>");
     }
+    // #329: the free product says "recordings", never history or retention.
+    for (const html of [render(true, 0), render(true, null), off])
+      expect(html).not.toMatch(/histor|retention/i);
   });
 });
