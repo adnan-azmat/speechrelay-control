@@ -689,3 +689,13 @@
 .keysLead {
   margin-top: var(--space-4);
 }
+
+/* Usage's ended playground grants, folded behind one disclosure (#327). */
+.endedKeys {
+  margin-top: var(--space-3);
+}
+
+.endedKeys summary {
+  cursor: pointer;
+  font-weight: 700;
+}

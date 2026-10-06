@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { KeyInventory, type DashboardKey } from "@/app/dashboard/key-inventory";
 import { RetentionPanel } from "@/app/dashboard/retention-panel";
 import { UsageTable, summarizeQuota } from "@/app/dashboard/usage-table";
+import { scopeDescription } from "@/lib/dashboard/presentation";
 import type { UsageKey } from "@/lib/dashboard/usage";
 import { localDateTime } from "@/lib/dashboard/presentation";
 
@@ -148,7 +149,7 @@ describe("dashboard usage and quota", () => {
       />,
     );
 
-    expect(markup).toContain("75 seconds remaining on the active key");
+    expect(markup).toContain("1 minute 15 seconds remaining on the active key");
     expect(markup).toContain("Unattributed");
     expect(markup).toContain("Revoked key");
     expect(markup).toContain("Expired key");
@@ -183,7 +184,7 @@ describe("dashboard usage and quota", () => {
     expect(markup).not.toContain("0 of 0 seconds consumed");
   });
 
-  it("renders audio seconds without binary float noise", () => {
+  it("renders audio through durationLabel, without binary float noise", () => {
     const markup = renderToStaticMarkup(
       <UsageTable
         projects={[{ id: "project-id", name: "Project" }]}
@@ -203,7 +204,7 @@ describe("dashboard usage and quota", () => {
       />,
     );
 
-    expect(markup).toContain("127.1 seconds consumed");
+    expect(markup).toContain("2 minutes 7 seconds consumed");
     expect(markup).not.toContain("127.05375000000001");
   });
 
@@ -270,7 +271,7 @@ describe("dashboard usage and quota", () => {
     const markup = render([expired]);
     expect(markup).toContain("30 seconds consumed. Available now: nothing");
     expect(markup).toContain(
-      "30 of 300 seconds consumed; the rest can no longer be used",
+      "30 seconds of 5 minutes consumed; the rest can no longer be used",
     );
     expect(markup).not.toContain("270");
 
@@ -293,9 +294,11 @@ describe("dashboard usage and quota", () => {
       key({ key_id: "c", consumed_audio_seconds: 50 }),
     ]);
     expect(markup).toContain(
-      "470 seconds consumed. Available now: 250 seconds remaining on the active key",
+      "7 minutes 50 seconds consumed. Available now: 4 minutes 10 seconds remaining on the active key",
     );
-    expect(markup).toContain("<p>470 seconds consumed across all keys.</p>");
+    expect(markup).toContain(
+      "<p>7 minutes 50 seconds consumed across all keys.</p>",
+    );
   });
 
   it("reports an over-quota key and an API key's remaining quota", () => {
@@ -323,8 +326,51 @@ describe("dashboard usage and quota", () => {
     expect(
       render([key({ quota_audio_seconds: 30, consumed_audio_seconds: 35 })]),
     ).toContain(
-      "35 of 30 seconds consumed; 0 seconds remaining; over quota by 5 seconds",
+      "35 seconds of 30 seconds consumed; 0 seconds remaining; over quota by 5 seconds",
     );
+  });
+
+  // #327: the playground group reads in words and stays short however many
+  // grants an account has used.
+  it("describes keys in words and folds ended playground grants", () => {
+    const wire = "asr, mode_mt, speakers_8, store_content, surface_playground";
+    const ended = Array.from({ length: 40 }, (_, index) =>
+      key({
+        key_id: `ended-${index}`,
+        consumed_audio_seconds: 60,
+        expires_at: yesterday,
+        scopes: wire,
+      }),
+    );
+    const markup = renderToStaticMarkup(
+      <UsageTable
+        projects={[{ id: "project-id", name: "Playground", playground: true }]}
+        keys={[...ended, key({ key_id: "live", scopes: wire })]}
+        now={now}
+      />,
+    );
+    expect(markup).not.toMatch(
+      /speakers_|surface_|store_content|mode_mt|\basr\b/,
+    );
+    expect(markup).toContain(
+      "Playground sessions, overlapping speech, up to 8 speakers, keeps recordings",
+    );
+    expect(markup).toContain("<summary>40 ended playground sessions</summary>");
+    // The active grant is in view, before the fold; the ended ones are inside it.
+    const fold = markup.indexOf("<details");
+    expect(markup.indexOf(">Active<")).toBeLessThan(fold);
+    expect(markup.slice(fold).match(/>Expired</g)).toHaveLength(40);
+    expect(markup).toContain('href="/dashboard">Overview</a>');
+  });
+
+  it("never prints a scope name, even one it does not know", () => {
+    expect(scopeDescription("asr, speakers_4, speakers_1")).toBe(
+      "Transcription, up to 1 speaker, keeps no recordings",
+    );
+    expect(scopeDescription("asr, speakers_99x, beta_feature")).toBe(
+      "Transcription, keeps no recordings, other limits",
+    );
+    expect(scopeDescription(" ")).toBe("Unrestricted");
   });
 
   it("explains why an empty usage view has no percentage", () => {

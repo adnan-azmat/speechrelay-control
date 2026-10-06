@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { durationLabel, scopeDescription } from "@/lib/dashboard/presentation";
 import type { UsageKey, UsageProject } from "@/lib/dashboard/usage";
 import styles from "./dashboard.module.css";
 import { LocalTime } from "./local-time";
@@ -44,16 +46,6 @@ export function summarizeQuota(
   };
 }
 
-/**
- * Audio seconds as a person reads them. The stored value is a float, so an
- * unformatted sum shows binary noise like `127.05375000000001`; one decimal is
- * more precision than the measurement has and keeps the line readable.
- */
-function seconds(value: number): string {
-  const rounded = Math.round(value * 10) / 10;
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
-}
-
 function availableLabel(available: Availability) {
   switch (available.kind) {
     case "none":
@@ -61,7 +53,7 @@ function availableLabel(available: Availability) {
     case "unlimited":
       return "unlimited, on an active key";
     case "seconds":
-      return `${seconds(available.remaining)} seconds remaining on ${
+      return `${durationLabel(available.remaining)} remaining on ${
         available.activeKeys === 1
           ? "the active key"
           : `${available.activeKeys} active keys`
@@ -73,7 +65,7 @@ function GroupSummary({ keys, now }: { keys: UsageKey[]; now: Date }) {
   const summary = summarizeQuota(keys, now);
   return (
     <p>
-      {seconds(summary.consumed)} seconds consumed. Available now:{" "}
+      {durationLabel(summary.consumed)} consumed. Available now:{" "}
       {availableLabel(summary.available)}.
     </p>
   );
@@ -87,14 +79,14 @@ function KeyQuota({ usageKey: key, now }: { usageKey: UsageKey; now: Date }) {
     return (
       <span>
         {active ? "Unlimited — " : ""}
-        {seconds(consumed)} seconds consumed{active ? "" : "; had no limit"}
+        {durationLabel(consumed)} consumed{active ? "" : "; had no limit"}
       </span>
     );
   }
   const overage = Math.max(consumed - quota, 0);
   const used =
     overage > 0
-      ? `; over quota by ${seconds(overage)} seconds`
+      ? `; over quota by ${durationLabel(overage)}`
       : quota === 0
         ? ""
         : ` (${((consumed / quota) * 100).toFixed(1)}% used)`;
@@ -102,29 +94,91 @@ function KeyQuota({ usageKey: key, now }: { usageKey: UsageKey; now: Date }) {
     ? overage > 0 || consumed === quota
       ? ""
       : "; the rest can no longer be used"
-    : `; ${seconds(Math.max(quota - consumed, 0))} seconds remaining`;
+    : `; ${durationLabel(Math.max(quota - consumed, 0))} remaining`;
   return (
     <span>
-      {seconds(consumed)} of {seconds(quota)} seconds consumed
+      {durationLabel(consumed)} of {durationLabel(quota)} consumed
       {rest}
       {used}
     </span>
   );
 }
 
-function scopeLabel(scopes: string) {
-  if (!scopes.trim()) return "Unrestricted";
-  return scopes
-    .split(",")
-    .map((scope) => scope.trim())
-    .filter(Boolean)
-    .join(", ");
-}
-
 function keyStatus(key: UsageKey, now: Date) {
   if (key.revoked_at) return "Revoked";
   if (!isActive(key, now)) return "Expired";
   return "Active";
+}
+
+function KeyTable({
+  keys,
+  label,
+  now,
+}: {
+  keys: UsageKey[];
+  label: string;
+  now: Date;
+}) {
+  return (
+    <ScrollRegion className={styles.tableScroll} label={label}>
+      <table>
+        <thead>
+          <tr>
+            <th>Key</th>
+            <th>Status</th>
+            <th>Allows</th>
+            <th>Quota</th>
+          </tr>
+        </thead>
+        <tbody>
+          {keys.map((key) => (
+            <tr key={key.key_id}>
+              <td>{key.label}</td>
+              <td>{keyStatus(key, now)}</td>
+              <td>{scopeDescription(key.scopes)}</td>
+              <td>
+                <KeyQuota usageKey={key} now={now} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ScrollRegion>
+  );
+}
+
+/* Every playground session has its own short-lived key, so an account that
+   has used the playground for a while has dozens of ended grants (the test
+   user's page was 13,745 px tall at 375 px). Active grants stay in view; the
+   ended ones fold behind one native disclosure, which is keyboard-operable
+   without script (#327). */
+function PlaygroundKeys({
+  keys,
+  name,
+  now,
+}: {
+  keys: UsageKey[];
+  name: string;
+  now: Date;
+}) {
+  const active = keys.filter((key) => isActive(key, now));
+  const ended = keys.filter((key) => !isActive(key, now));
+  return (
+    <>
+      {active.length > 0 ? (
+        <KeyTable keys={active} label={`Active keys for ${name}`} now={now} />
+      ) : null}
+      {ended.length > 0 ? (
+        <details className={styles.endedKeys}>
+          <summary>
+            {ended.length} ended playground session
+            {ended.length === 1 ? "" : "s"}
+          </summary>
+          <KeyTable keys={ended} label={`Ended keys for ${name}`} now={now} />
+        </details>
+      ) : null}
+    </>
+  );
 }
 
 export function UsageTable({
@@ -174,15 +228,15 @@ export function UsageTable({
             ends, so concurrent or in-progress sessions can overrun it. Expired
             and revoked keys keep their usage here, but quota they did not use
             has ended and is not available. Each free playground session uses
-            its own short-lived key; your remaining playground time is shown in
-            the playground.
+            its own short-lived key; your remaining playground time is on the{" "}
+            <Link href="/dashboard">Overview</Link>.
           </p>
           <h2>Total</h2>
           {/* No "available" total: it would add a playground grant's quota to
               an API key's, two allowances that cannot be spent on each other. */}
           <p>
-            {seconds(summarizeQuota(keys, now).consumed)} seconds consumed
-            across all keys.
+            {durationLabel(summarizeQuota(keys, now).consumed)} consumed across
+            all keys.
           </p>
           {visibleProjects.map((project) => {
             const projectKeys = keys.filter(
@@ -192,33 +246,19 @@ export function UsageTable({
               <section key={project.id ?? "unattributed"}>
                 <h2>{project.name}</h2>
                 <GroupSummary keys={projectKeys} now={now} />
-                <ScrollRegion
-                  className={styles.tableScroll}
-                  label={`Key usage for ${project.name}`}
-                >
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Key</th>
-                        <th>Status</th>
-                        <th>Scopes</th>
-                        <th>Quota</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {projectKeys.map((key) => (
-                        <tr key={key.key_id}>
-                          <td>{key.label}</td>
-                          <td>{keyStatus(key, now)}</td>
-                          <td>{scopeLabel(key.scopes)}</td>
-                          <td>
-                            <KeyQuota usageKey={key} now={now} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </ScrollRegion>
+                {project.playground ? (
+                  <PlaygroundKeys
+                    keys={projectKeys}
+                    name={project.name}
+                    now={now}
+                  />
+                ) : (
+                  <KeyTable
+                    keys={projectKeys}
+                    label={`Key usage for ${project.name}`}
+                    now={now}
+                  />
+                )}
               </section>
             );
           })}

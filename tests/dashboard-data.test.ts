@@ -93,10 +93,18 @@ describe("dashboard data", () => {
     process.env.KEYSTORE_FILE_PATH = join(directory, "keys.json");
     await writeFile(process.env.KEYSTORE_FILE_PATH, "[]");
     const usage = await listUsageKeys(user, organization.id);
-    expect(usage.projects.map((project) => project.name).sort()).toEqual([
-      "API project: Default",
-      "Playground",
-      "Unattributed",
-    ]);
+    expect(usage.projects).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "API project: Default" }),
+        // The flag the Usage page folds ended grants by (#327).
+        expect.objectContaining({ name: "Playground", playground: true }),
+        { id: null, name: "Unattributed" },
+      ]),
+    );
+    expect(usage.projects).toHaveLength(3);
+    expect(
+      usage.projects.find((project) => project.name !== "Playground")
+        ?.playground,
+    ).toBeUndefined();
   });
 });

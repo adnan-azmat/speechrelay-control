@@ -19,6 +19,8 @@ export type UsageKey = {
 export type UsageProject = {
   id: string | null;
   name: string;
+  /** The internal Playground project, whose keys are playground grants. */
+  playground?: boolean;
 };
 
 /**
@@ -43,11 +45,11 @@ export async function listUsageKeys(
   // Playground grants are attributed to the internal Playground project, so
   // its group is the playground's usage and every other group is an API
   // project's (#328).
-  const memberProjects = rows.map(({ id, name, slug }) => ({
-    id,
-    name:
-      slug === PLAYGROUND_PROJECT_SLUG ? "Playground" : `API project: ${name}`,
-  }));
+  const memberProjects = rows.map(({ id, name, slug }) =>
+    slug === PLAYGROUND_PROJECT_SLUG
+      ? { id, name: "Playground", playground: true }
+      : { id, name: `API project: ${name}` },
+  );
   const projectIds = new Set(memberProjects.map((project) => project.id));
   const attributedKeyIds = new Set(
     memberProjects.length === 0

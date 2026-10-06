@@ -66,3 +66,40 @@ export function localDateTime(
     .find((part) => part.type === "timeZoneName")?.value;
   return short === timeZone ? label : `${label} (${timeZone})`;
 }
+
+/**
+ * What a key may do, in words. Scope names are the worker's wire vocabulary
+ * (`speakers_8`, `surface_playground`), so the dashboard never prints one; a
+ * scope this list does not know is summarised rather than shown (#327).
+ */
+export function scopeDescription(scopes: string): string {
+  const names = scopes
+    .split(",")
+    .map((scope) => scope.trim())
+    .filter(Boolean);
+  if (names.length === 0) return "Unrestricted";
+  const parts: string[] = [];
+  if (names.includes("surface_playground")) parts.push("playground sessions");
+  else if (names.includes("asr")) parts.push("transcription");
+  if (names.includes("admin")) parts.push("administration");
+  if (names.includes("mode_mt")) parts.push("overlapping speech");
+  if (names.includes("mode_ts")) parts.push("one target speaker");
+  const speakers = names
+    .map((scope) => /^speakers_(\d+)$/.exec(scope)?.[1])
+    .filter((count): count is string => count !== undefined)
+    .map(Number);
+  if (speakers.length > 0) {
+    const most = Math.min(...speakers);
+    parts.push(`up to ${most} speaker${most === 1 ? "" : "s"}`);
+  }
+  parts.push(
+    names.includes("store_content")
+      ? "keeps recordings"
+      : "keeps no recordings",
+  );
+  const known =
+    /^(asr|admin|mode_mt|mode_ts|speakers_\d+|store_content|surface_playground)$/;
+  if (names.some((scope) => !known.test(scope))) parts.push("other limits");
+  const text = parts.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
