@@ -21,6 +21,7 @@ import {
   type KeyRecord,
 } from "@/lib/keystore";
 import { getPlaygroundConfig, playgroundExpiresAt } from "@/lib/playground";
+import { PLAYGROUND_PROJECT_SLUG } from "@/lib/playground-project";
 import {
   reconcileLedger,
   remainingSeconds,
@@ -169,7 +170,7 @@ export async function POST(request: Request) {
         .values({
           organizationId: membership.organizationId,
           name: "Playground",
-          slug: "playground",
+          slug: PLAYGROUND_PROJECT_SLUG,
         })
         .onConflictDoNothing();
       const project = (
@@ -179,7 +180,7 @@ export async function POST(request: Request) {
           .where(
             and(
               eq(projects.organizationId, membership.organizationId),
-              eq(projects.slug, "playground"),
+              eq(projects.slug, PLAYGROUND_PROJECT_SLUG),
             ),
           )
       )[0];

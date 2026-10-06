@@ -232,7 +232,7 @@ export function RetentionPanel({
       {settings ? (
         <>
           <label>
-            Playground{" "}
+            Playground recordings{" "}
             {options(
               "playground",
               settings.playground_retention_seconds,
@@ -244,7 +244,7 @@ export function RetentionPanel({
             return value === undefined ? null : (
               <label key={project.id}>
                 {storageLive
-                  ? project.name
+                  ? `API project: ${project.name}`
                   : `API retention preference: ${project.name}`}{" "}
                 {options(project.id, value, (seconds) =>
                   save("api", seconds, project.id),

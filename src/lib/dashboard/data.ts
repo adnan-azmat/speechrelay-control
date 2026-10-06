@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { contentStorageIsLive } from "@/lib/content-blob";
 import { provisionUser } from "@/lib/auth/provision";
@@ -6,6 +6,7 @@ import { describeError } from "@/lib/errors";
 import { apiKeys, memberships, organizations, projects } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
 import type { HistoryResult, SessionDetailView } from "@/lib/dashboard/types";
+import { PLAYGROUND_PROJECT_SLUG } from "@/lib/playground-project";
 import { getSessionDetail, listSessions } from "@/lib/sessions";
 import { legacySync, syncSessionsForUser } from "@/lib/session-sync";
 import type { RetentionSeconds } from "@/lib/retention";
@@ -41,7 +42,8 @@ export async function ensureOrganizations(user: SessionUser) {
   return listOrganizations(user);
 }
 
-export async function listProjects(user: SessionUser, orgId: string) {
+/** The organization's API projects; the internal Playground project is not one (#328). */
+export async function listApiProjects(user: SessionUser, orgId: string) {
   return getDb()
     .select({
       id: projects.id,
@@ -59,7 +61,12 @@ export async function listProjects(user: SessionUser, orgId: string) {
         eq(memberships.userId, user.id),
       ),
     )
-    .where(eq(projects.organizationId, orgId));
+    .where(
+      and(
+        eq(projects.organizationId, orgId),
+        ne(projects.slug, PLAYGROUND_PROJECT_SLUG),
+      ),
+    );
 }
 
 export async function listKeys(user: SessionUser, projectId: string) {

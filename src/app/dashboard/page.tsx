@@ -14,7 +14,7 @@ import { getPlaygroundRetention } from "@/lib/settings";
 import {
   ensureOrganizations,
   listKeys,
-  listProjects,
+  listApiProjects,
 } from "@/lib/dashboard/data";
 import { AccountNotReady } from "./account-not-ready";
 import { DashboardOverview } from "./overview";
@@ -46,7 +46,7 @@ export default async function DashboardPage({
   const organization =
     organizations.find((org) => org.id === params.org) ?? organizations[0];
   if (!organization) return <AccountNotReady missing="organization" />;
-  const projects = await listProjects(user, organization.id);
+  const projects = await listApiProjects(user, organization.id);
   const project =
     projects.find((item) => item.id === params.project) ?? projects[0];
   if (!project) return <AccountNotReady missing="project" />;

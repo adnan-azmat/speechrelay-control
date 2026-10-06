@@ -3,6 +3,7 @@ import { getDb } from "@/db/client";
 import { apiKeys, memberships, projects } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
 import { getKeyStore } from "@/lib/keystore";
+import { PLAYGROUND_PROJECT_SLUG } from "@/lib/playground-project";
 
 export type UsageKey = {
   key_id: string;
@@ -28,8 +29,8 @@ export async function listUsageKeys(
   user: SessionUser,
   organizationId: string,
 ): Promise<{ projects: UsageProject[]; keys: UsageKey[] }> {
-  const memberProjects = await getDb()
-    .select({ id: projects.id, name: projects.name })
+  const rows = await getDb()
+    .select({ id: projects.id, name: projects.name, slug: projects.slug })
     .from(projects)
     .innerJoin(
       memberships,
@@ -39,6 +40,14 @@ export async function listUsageKeys(
       ),
     )
     .where(eq(projects.organizationId, organizationId));
+  // Playground grants are attributed to the internal Playground project, so
+  // its group is the playground's usage and every other group is an API
+  // project's (#328).
+  const memberProjects = rows.map(({ id, name, slug }) => ({
+    id,
+    name:
+      slug === PLAYGROUND_PROJECT_SLUG ? "Playground" : `API project: ${name}`,
+  }));
   const projectIds = new Set(memberProjects.map((project) => project.id));
   const attributedKeyIds = new Set(
     memberProjects.length === 0

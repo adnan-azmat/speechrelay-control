@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db/client";
 import { accountLabel } from "@/lib/auth/providers";
 import { getSessionUserFromCookies } from "@/lib/auth/session";
-import { listOrganizations, listProjects } from "@/lib/dashboard/data";
+import { listApiProjects, listOrganizations } from "@/lib/dashboard/data";
 import { contentStorageIsLive } from "@/lib/content-blob";
 import { pageTitle } from "@/lib/page-title";
 import { resolvePlaygroundAccount } from "@/lib/playground-ledger";
@@ -30,14 +30,18 @@ export default async function SettingsPage() {
   const organizationsWithProjects = await Promise.all(
     organizations.map(async (org) => ({
       ...org,
-      projects: await listProjects(user, org.id),
+      projects: await listApiProjects(user, org.id),
     })),
   );
-  // Retention is set per project; every project the user can see is listed.
+  // Retention is set per API project; every one the user can see is listed,
+  // named with its organization only when there is more than one.
   const projects = organizationsWithProjects.flatMap((org) =>
     org.projects.map((item) => ({
       ...item,
-      name: `${org.name}, ${item.name}`,
+      name:
+        organizationsWithProjects.length > 1
+          ? `${item.name} (${org.name})`
+          : item.name,
     })),
   );
 

@@ -430,7 +430,7 @@ vi.mock("@/lib/auth/session", () => ({
 }));
 vi.mock("@/lib/dashboard/data", () => ({
   listOrganizations: async () => [{ id: "org", name: "Personal" }],
-  listProjects: async () => [{ id: "project", name: "Default" }],
+  listApiProjects: async () => [{ id: "project", name: "Default" }],
 }));
 vi.mock("@/lib/playground-ledger", () => ({
   resolvePlaygroundAccount: async () => ({ provider: "github" }),
@@ -454,7 +454,14 @@ describe("settings storage availability (#207)", () => {
       );
       const html = renderToStaticMarkup(await SettingsPage());
       expect(contentStorageIsLive).toHaveBeenCalledTimes(1);
-      expect(html).toContain("Personal, Default");
+      // #328: one playground row and one API project row, each named for
+      // what it controls.
+      expect(html).toContain("<label>Playground recordings <select");
+      expect(html).toContain(
+        storageLive
+          ? "API project: Default"
+          : "API retention preference: Default",
+      );
       expect(html.match(/<select/g)).toHaveLength(2);
       for (const choice of ["Off", "7 days", "30 days", "90 days"])
         expect(html.split(`>${choice}</option>`)).toHaveLength(3);
@@ -474,7 +481,6 @@ describe("settings storage availability (#207)", () => {
       for (const copy of [
         "Session storage is not available yet. Changing this preference does not start storing recordings.",
         "Choose how long to keep sessions when storage becomes available.",
-        "API retention preference: Personal, Default",
         "Existing saved data can still be erased",
         "Physical deletion may remain pending.",
       ]) {
